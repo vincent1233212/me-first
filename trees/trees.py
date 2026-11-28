@@ -14,7 +14,6 @@ os.makedirs("results", exist_ok=True)
 os.makedirs("figures", exist_ok=True)
 
 ROOT = ".."
-END_DATE = pd.Timestamp("2025-10-30")
 TEST_START = pd.Timestamp("2020-01-01")
 H = 20            # predict a crash in the next 20 trading days
 N_FOLDS = 5
@@ -36,10 +35,13 @@ def rolling_gpd(losses, window=1000, refit=20, q=0.95):
         n_u = np.sum(z > u)
         xi, _, beta = genpareto.fit(z[z > u] - u, floc=0)
         var99 = u + beta / xi * ((0.01 * len(z) / n_u) ** (-xi) - 1)
+        base = 1 + xi * (0.03 - u) / beta
         if u >= 0.03:
             p3 = np.mean(z > 0.03)
+        elif base <= 0:
+            p3 = 0.0    # xi < 0 and 3% is beyond the largest possible loss
         else:
-            p3 = n_u / len(z) * (1 + xi * (0.03 - u) / beta) ** (-1 / xi)
+            p3 = n_u / len(z) * base ** (-1 / xi)
         out[t:t + refit] = [xi, var99, p3]
     return pd.DataFrame(out, columns=["xi", "var99", "p3"])
 
@@ -156,17 +158,11 @@ def available_from(df, col, lag):
 
 
 # prices
-# S&P 500 and VIX from Yahoo for now (data/log_returns_v2.csv is still empty)
-if not os.path.exists("data/prices.csv"):
-    import yfinance as yf
-    spx = yf.download("^GSPC", start="1990-01-01", auto_adjust=False, progress=False, multi_level_index=False)
-    vix = yf.download("^VIX", start="1990-01-01", auto_adjust=False, progress=False, multi_level_index=False)
-    prices = pd.DataFrame({"spx": spx["Adj Close"], "vix": vix["Close"]}).dropna()
-    prices.index.name = "date"
-    prices.to_csv("data/prices.csv", date_format="%Y-%m-%d")
-
-prices = pd.read_csv("data/prices.csv", parse_dates=["date"])
-prices = prices[prices["date"] <= END_DATE].reset_index(drop=True)
+# keep only S&P 500 trading days (the calendar of log_returns_v2.csv)
+stock_ret = pd.read_csv(os.path.join(ROOT, "data/log_returns_v2.csv"), parse_dates=["date"])
+prices = pd.read_csv(os.path.join(ROOT, "data/prices_adj_close_v2.csv"), parse_dates=["date"])
+prices = prices[prices["date"].isin(stock_ret["date"])]
+prices = prices[["date", "^GSPC", "^VIX"]].rename(columns={"^GSPC": "spx", "^VIX": "vix"}).reset_index(drop=True)
 
 # features
 ret = np.log(prices["spx"]).diff()
@@ -182,23 +178,15 @@ feat["evt_p3"] = gpd["p3"]
 feat["evt_exceed20"] = pd.Series(E).rolling(20).sum()
 feat["evt_ratio20"] = loss.rolling(20).max() / gpd["var99"]
 
-# S = share of the 50 stocks with an extreme loss (needs the stock returns)
-try:
-    stock_ret = pd.read_csv(os.path.join(ROOT, "data/log_returns_v2.csv"), parse_dates=["date"])
-except (pd.errors.EmptyDataError, FileNotFoundError):
-    stock_ret = pd.DataFrame()
-
-if len(stock_ret) > 0:
-    stocks = [c for c in stock_ret.columns if c not in ["date", "^GSPC", "^VIX"]]
-    extreme = pd.DataFrame()
-    for s in stocks:
-        stock_loss = -stock_ret[s]
-        extreme[s] = extreme_days(stock_loss, rolling_gpd(stock_loss)["var99"])
-    share = extreme.mean(axis=1)
-    share.index = stock_ret["date"]
-    feat["S"] = share.reindex(feat["date"]).to_numpy()
-else:
-    print("data/log_returns_v2.csv is empty, skipping the regression trees")
+# S = share of the 50 stocks with an extreme loss
+stocks = [c for c in stock_ret.columns if c not in ["date", "^GSPC", "^VIX"]]
+extreme = pd.DataFrame()
+for s in stocks:
+    stock_loss = -stock_ret[s]
+    extreme[s] = extreme_days(stock_loss, rolling_gpd(stock_loss)["var99"])
+share = extreme.mean(axis=1)
+share.index = stock_ret["date"]
+feat["S"] = share.reindex(feat["date"]).to_numpy()
 
 pca = pd.read_csv(os.path.join(ROOT, "pca/pca_features _(from_1994-07-06).csv"), parse_dates=["date"])
 pca = pca.set_index("date").add_prefix("pca_")
@@ -218,6 +206,14 @@ feat["macro_unrate"] = available_from(macro, "unrate", pd.DateOffset(months=2))
 quarterly = macro[macro["date"].dt.month.isin([1, 4, 7, 10])]
 feat["macro_gdp_growth"] = available_from(quarterly, "gdp_growth", pd.DateOffset(months=4))
 
+# the same macro variables as changes over one year (levels let a tree memorise 2008)
+macro["cpi_chg12"] = macro["cpi_yoy"].diff(12)
+macro["unrate_chg12"] = macro["unrate"].diff(12)
+quarterly = quarterly.assign(gdp_chg4=quarterly["gdp_growth"].diff(4))
+feat["mchg_cpi_yoy"] = available_from(macro, "cpi_chg12", pd.DateOffset(months=2))
+feat["mchg_unrate"] = available_from(macro, "unrate_chg12", pd.DateOffset(months=2))
+feat["mchg_gdp_growth"] = available_from(quarterly, "gdp_chg4", pd.DateOffset(months=4))
+
 feat.to_csv("data/features.csv", index=False, na_rep="NA", date_format="%Y-%m-%d")
 
 # targets and train/test split
@@ -225,7 +221,7 @@ df = feat.copy()
 df["Y"] = df["E"].rolling(H).max().shift(-H)       # 1 if any extreme day in the next H days
 df["Ymax"] = df["S"].rolling(H).max().shift(-H)    # largest share of stocks in extreme loss in the next H days
 
-features = [c for c in df.columns if c.startswith(("conv_", "pca_", "evt_", "macro_"))]
+features = [c for c in df.columns if c.startswith(("conv_", "pca_", "evt_", "macro_", "mchg_"))]
 do_regression = df["S"].notna().any()
 needed = features + ["Y"]
 if do_regression:
@@ -252,13 +248,19 @@ for j in range(N_FOLDS):
     folds.append((train_rows, val_rows))
 
 conv = [f for f in features if f.startswith(("conv_", "macro_"))]
+conv_chg = [f for f in features if f.startswith(("conv_", "mchg_"))]
 pca_cols = [f for f in features if f.startswith("pca_")]
 evt = [f for f in features if f.startswith("evt_")]
 models = {"M1_conventional": conv,
           "M2_conv_PCA": conv + pca_cols,
           "M3_conv_EVT": conv + evt,
           "M4_conv_PCA_EVT": conv + pca_cols + evt,
-          "M5_PCA_only": pca_cols}
+          "M5_PCA_only": pca_cols,
+          # same models with macro changes instead of levels
+          "M1_conventional_chg": conv_chg,
+          "M2_conv_PCA_chg": conv_chg + pca_cols,
+          "M3_conv_EVT_chg": conv_chg + evt,
+          "M4_conv_PCA_EVT_chg": conv_chg + pca_cols + evt}
 
 # baselines
 thresholds = np.unique(np.quantile(train["conv_vix"], np.arange(0.50, 0.995, 0.01)))
