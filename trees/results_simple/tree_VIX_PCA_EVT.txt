@@ -1,0 +1,22 @@
+|--- evt_ratio20 <= 0.75
+|   |--- evt_var99 <= 0.03
+|   |   |--- evt_var99 <= 0.03
+|   |   |   |--- weights: [656.75, 584.34] class: 0
+|   |   |--- evt_var99 >  0.03
+|   |   |   |--- weights: [31.75, 142.28] class: 1
+|   |--- evt_var99 >  0.03
+|   |   |--- conv_vix <= 22.87
+|   |   |   |--- weights: [1366.41, 68.60] class: 0
+|   |   |--- conv_vix >  22.87
+|   |   |   |--- weights: [283.87, 180.38] class: 0
+|--- evt_ratio20 >  0.75
+|   |--- evt_var99 <= 0.03
+|   |   |--- pca_PC1_sum_20 <= 16.83
+|   |   |   |--- weights: [291.96, 1417.67] class: 1
+|   |   |--- pca_PC1_sum_20 >  16.83
+|   |   |   |--- weights: [48.56, 55.89] class: 1
+|   |--- evt_var99 >  0.03
+|   |   |--- evt_ratio20 <= 1.11
+|   |   |   |--- weights: [303.16, 312.50] class: 1
+|   |   |--- evt_ratio20 >  1.11
+|   |   |   |--- weights: [81.55, 302.33] class: 1
