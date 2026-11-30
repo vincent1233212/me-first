@@ -1,0 +1,15 @@
+quantity,label,value
+n_rows,L1,6981.0
+n_fresh,L1,5862.0
+base_rate_all,L1,0.15814353244520843
+base_rate_fresh,L1,0.10832480382122142
+n_insufficient_pos_years,L1,0.0
+n_E,L1,106.0
+n_episodes,L1,35.0
+n_clusters,L1,7.0
+n_rows,L3,6729.0
+n_fresh,L3,5691.0
+base_rate_all,L3,0.04621786298112647
+base_rate_fresh,L3,0.030926023545949744
+n_insufficient_pos_years,L3,1.0
+n_L3_spells,L3,22.0

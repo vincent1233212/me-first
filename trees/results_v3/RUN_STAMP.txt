@@ -1,0 +1,7 @@
+date 2026-11-30
+git commit da55bf644424ad727510c27aafda99e81e62e44f
+plan md5 2b300e7bdc9808860be0df8ccf9c745a
+numpy 2.5.5
+scipy 1.18.1
+sklearn 1.9.1
+pandas 3.1.1
