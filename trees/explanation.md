@@ -106,6 +106,11 @@ How to read the columns:
 - skill has no p-values by design: one threshold line moves skill by about 0.1, more than the gaps between models
 - so the old skill p-values (such as "p 0.02 for EVT") should not be relied on
 
+## Comparison with the earlier studies
+- `compare/README.md` puts T1, T3, raw VIX and persistence next to the old best models (M3 EVT, M4 chg, M5 PCA-only) on one scorecard
+- two tests: the walk-forward 1998-2025, and a single split (train to 2019, test 2020-2025)
+- result: over 28 years no tree beats raw VIX significantly; the single 2020-2025 test picks a different winner (old M3) than the walk-forward (v3 T1)
+
 ## Forward test: not run
 - the project ends before any forward data exists, so there is no clean test; every result above is exploratory
 - the final models are frozen in `forward_v3/`: trained on data up to 2025-10-02, with md5 fingerprints in `MD5SUMS.txt`
