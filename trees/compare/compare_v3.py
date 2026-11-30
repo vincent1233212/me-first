@@ -42,8 +42,26 @@ SHOW = [("B2_vix", "raw VIX (v3 top-20% rule)", "v3"),
         ("M3_conv_EVT", "old M3: conv + EVT", "old"),
         ("M4_conv_PCA_EVT_chg", "old M4 chg: conv(chg) + PCA + EVT", "old"),
         ("M5_PCA_only", "old M5: PCA only", "old")]
-NAME = {k: n for k, n, _ in SHOW}
+# teammate's models (branch walk-forward-test, cd78573): no macro, causal rolling PCA, calibrated trees
+SHOW_TM = [("TM_VIX_rule", "teammate VIX rule (calibration-slice cost)", "teammate"),
+           ("TM_PCA_only", "teammate PCA only", "teammate"),
+           ("TM_EVT_only", "teammate EVT only", "teammate"),
+           ("TM_PCA_EVT", "teammate PCA + EVT", "teammate"),
+           ("TM_VIX_PCA", "teammate VIX + PCA", "teammate"),
+           ("TM_VIX_EVT", "teammate VIX + EVT", "teammate"),
+           ("TM_VIX_PCA_EVT", "teammate VIX + PCA + EVT", "teammate")]
+INCLUDE_TEAMMATE = True             # newpca/compare sets False (the teammate ran only the old PCA set)
+NAME = {k: n for k, n, _ in SHOW + SHOW_TM}
 REF = "B2_vix"                      # comparator for every difference: raw VIX
+SAME_RANKING_AS_REF = ("VIX_rule", "TM_VIX_rule")   # VIX level as score -> AUC identical to raw VIX
+
+# inputs (defaults = the original studies; newpca/compare/compare_newpca.py points them elsewhere)
+V3_PRED = os.path.join(TREES, "results_v3/predictions.csv")
+OLD_WF_PRED = os.path.join(TREES, "results_walkforward/predictions.csv")
+OLD_CLASSIFICATION = os.path.join(TREES, "results/classification.csv")
+OLD_PCA_FILE = os.path.join(ROOT, "pca/pca_features_v2.csv")
+TM_WF_PRED = os.path.join(TREES, "teammate_wf/results/walkforward_predictions.csv")
+TM_SINGLE_PRED = os.path.join(TREES, "teammate_wf/results_single/single_split_predictions.csv")
 
 
 # =========================================================================== scoring
@@ -101,8 +119,8 @@ def versus_vix(df, test_name, seed=0):
         s, a = df[f"{k}_score"].to_numpy(float), df[f"{k}_alarm"].to_numpy(float)
         for metric, keep, kind in [("auc_all", allk, "auc"), ("auc_fresh", fr, "auc"),
                                    ("skill", allk, "skill"), ("skill_fresh", fr, "skill")]:
-            if (k == "B1_persist" and metric == "auc_fresh") or (k == "VIX_rule" and kind == "auc"):
-                continue                     # B1 is constant on fresh days; VIX_rule ranks exactly like raw VIX
+            if (k == "B1_persist" and metric == "auc_fresh") or (k in SAME_RANKING_AS_REF and kind == "auc"):
+                continue                     # B1 is constant on fresh days; the VIX rules rank exactly like raw VIX
             mine = wf.boot_auc(draws, y, s, keep) if kind == "auc" else boot_skill(draws, y, a, keep)
             r = wf.summarise_diff(mine, base[(metric, 0)])
             if kind == "auc":
@@ -127,23 +145,43 @@ def calendar():
     return r, prices, stocks, cal
 
 
+# =========================================================================== teammate predictions
+def teammate_table(path, with_y):
+    """Teammate predictions (<model>_prob, <model>_alarm) -> TM_<model>_score / TM_<model>_alarm by date."""
+    t = pd.read_csv(path, parse_dates=["date"]).set_index("date")
+    keys = [k for k, _, _ in SHOW_TM]
+    out = pd.DataFrame(index=t.index)
+    if with_y:
+        out["Y_tm"] = t["Y"]
+    for k in keys:
+        out[f"{k}_score"] = t[f"{k[3:]}_prob"]
+        out[f"{k}_alarm"] = t[f"{k[3:]}_alarm"]
+    return out.dropna()
+
+
 # =========================================================================== A. walk-forward
 def walkforward_table(cal):
-    v3 = pd.read_csv(os.path.join(TREES, "results_v3/predictions.csv"), parse_dates=["date"])
+    v3 = pd.read_csv(V3_PRED, parse_dates=["date"])
     v3 = v3[v3["label"] == "L1"]
     keys3 = [k for k, _, s in SHOW if s == "v3"]
     sc = v3.pivot(index="date", columns="model", values="score")[keys3].add_suffix("_score")
     al = v3.pivot(index="date", columns="model", values="alarm")[keys3].add_suffix("_alarm")
     base = v3[v3["model"] == "B0_always"].set_index("date")[["year", "Y", "fresh"]]
     a = base.join(sc).join(al)
-    old = pd.read_csv(os.path.join(TREES, "results_walkforward/predictions.csv"), parse_dates=["date"])
+    old = pd.read_csv(OLD_WF_PRED, parse_dates=["date"])
     keys_o = [k for k, _, s in SHOW if s == "old"]
     o = old.set_index("date")[["Y"] + [f"{k}_prob" for k in keys_o] + [f"{k}_alarm" for k in keys_o]]
     o = o.rename(columns={f"{k}_prob": f"{k}_score" for k in keys_o}).rename(columns={"Y": "Y_old"})
     df = a.join(o, how="inner")
     mism = int((df["Y"] != df["Y_old"]).sum())
     assert mism == 0, f"labels differ on {mism} common days"
-    df = df.drop(columns="Y_old").reset_index()
+    df = df.drop(columns="Y_old")
+    if INCLUDE_TEAMMATE:
+        df = df.join(teammate_table(TM_WF_PRED, with_y=True), how="inner")
+        mism = int((df["Y"] != df["Y_tm"]).sum())
+        assert mism == 0, f"teammate labels differ on {mism} common days"
+        df = df.drop(columns="Y_tm")
+    df = df.reset_index()
     df["row"] = df["date"].map(cal.set_index("date")["row"])
     return df
 
@@ -205,7 +243,7 @@ def old_features(r, prices):
     feat["evt_xi"], feat["evt_var99"], feat["evt_p3"] = gpd["xi"], gpd["var99"], gpd["p3"]
     feat["evt_exceed20"] = pd.Series(E).rolling(20).sum()
     feat["evt_ratio20"] = loss.rolling(20).max() / gpd["var99"]
-    pca = pd.read_csv(os.path.join(ROOT, "pca/pca_features_v2.csv"), parse_dates=["date"]).set_index("date")
+    pca = pd.read_csv(OLD_PCA_FILE, parse_dates=["date"]).set_index("date")
     feat = feat.join(pca.add_prefix("pca_"), on="date")
 
     def available_from(df, col, lag):
@@ -270,7 +308,7 @@ def single_old(r, prices):
 
 def replication_check(old):
     """Old-side alarms on the old test days vs the stored results/classification.csv."""
-    stored = pd.read_csv(os.path.join(TREES, "results/classification.csv")).set_index("model")
+    stored = pd.read_csv(OLD_CLASSIFICATION).set_index("model")
     y = old["Y"].to_numpy(float)
     rows = []
     for k in ["VIX_rule", "M3_conv_EVT", "M4_conv_PCA_EVT_chg", "M5_PCA_only"]:
@@ -293,8 +331,8 @@ def figures(cards, single):
     import matplotlib.pyplot as plt
     os.makedirs(FIG, exist_ok=True)
     keys = [k for k, _, _ in SHOW]
-    colors = {"v3": "C0", "old": "C1"}
-    fig, axes = plt.subplots(2, 2, figsize=(13, 8.5), sharey="row")
+    colors = {"v3": "C0", "old": "C1", "teammate": "C2"}
+    fig, axes = plt.subplots(2, 2, figsize=(13, 3.0 + 0.7 * len(keys)), sharey="row")
     for j, test in enumerate(["walk-forward 1998-2025", "single split 2020-2025"]):
         c = cards[cards["test"] == test].set_index("model").loc[keys]
         y = np.arange(len(keys))[::-1]
@@ -312,12 +350,13 @@ def figures(cards, single):
         ax.set_title(f"{test}: skill = hit - false alarm (dark = fresh, light = all)", fontsize=9)
         for a in axes[:, j]:
             a.set_yticks(y, [NAME[k] for k in keys], fontsize=8)
-    fig.suptitle("v3 (blue) vs old studies (orange); readouts on data seen before", fontsize=10)
+    title = "v3 (blue) vs old studies (orange)" + (" vs teammate branch (green)" if INCLUDE_TEAMMATE else "")
+    fig.suptitle(title + "; readouts on data seen before", fontsize=10)
     fig.tight_layout()
     fig.savefig(os.path.join(FIG, "scorecard.png"), dpi=130)
     plt.close(fig)
 
-    fig, ax = plt.subplots(figsize=(13, 4.5))
+    fig, ax = plt.subplots(figsize=(13, 1.5 + 0.38 * len(keys)))
     for i, k in enumerate(keys):
         on = single.loc[single[f"{k}_alarm"] == 1, "date"]
         ax.scatter(on, np.full(len(on), len(keys) - i), marker="|", s=50, lw=0.6,
@@ -333,6 +372,9 @@ def figures(cards, single):
 
 # =========================================================================== main
 def main():
+    global SHOW
+    if INCLUDE_TEAMMATE:
+        SHOW = SHOW + SHOW_TM
     warnings.filterwarnings("ignore")
     os.makedirs(OUT, exist_ok=True)
     r, prices, stocks, cal = calendar()
@@ -350,6 +392,10 @@ def main():
     print(rep.to_string(index=False), flush=True)
     single = s3.merge(so.drop(columns="Y"), on="date", how="inner")
     assert (single["Y"].to_numpy() == so.set_index("date").loc[single["date"], "Y"].to_numpy()).all()
+    if INCLUDE_TEAMMATE:
+        n0 = len(single)
+        single = single.merge(teammate_table(TM_SINGLE_PRED, with_y=False).reset_index(), on="date", how="inner")
+        assert len(single) == n0, "teammate single-split predictions miss some test days"
     single["E"] = single["row"].map(cal["E"])
     print(f"   common test days {len(single)}: {single['date'].min().date()} to {single['date'].max().date()}",
           flush=True)

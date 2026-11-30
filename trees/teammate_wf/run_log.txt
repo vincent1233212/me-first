@@ -1,0 +1,53 @@
+rolling PCA: 1995-08-01 to 2025-10-30
+rows: 8006  1993-12-13 to 2025-10-02
+frozen model list: ['VIX_rule', 'PCA_only', 'EVT_only', 'PCA_EVT', 'VIX_PCA', 'VIX_EVT', 'VIX_PCA_EVT']
+purged walk-forward: PCA_only
+purged walk-forward: EVT_only
+purged walk-forward: PCA_EVT
+purged walk-forward: VIX_PCA
+purged walk-forward: VIX_EVT
+purged walk-forward: VIX_PCA_EVT
+
+Full period 1998-2025, purged walk-forward:
+      model   hit  false_alarm  skill  cost  episodes_warned  episodes  p_value  ci_low  ci_high
+   VIX_rule 0.629        0.337  0.292 0.518               27        35    0.016   0.182    0.393
+VIX_PCA_EVT 0.734        0.461  0.272 0.557               28        35    0.000   0.167    0.367
+    PCA_EVT 0.707        0.454  0.253 0.568               27        35    0.000   0.156    0.343
+    VIX_PCA 0.623        0.409  0.214 0.583               26        35    0.068   0.090    0.309
+    VIX_EVT 0.726        0.512  0.214 0.604               27        35    0.070   0.115    0.313
+   PCA_only 0.555        0.374  0.181 0.596               24        35    0.104   0.063    0.278
+   EVT_only 0.671        0.563  0.108 0.682               27        35    0.187  -0.009    0.227
+
+Holdout 2016-2025:
+      model   hit  false_alarm  skill  cost  episodes_warned  episodes  p_value  ci_low  ci_high
+   PCA_only 0.536        0.265  0.271 0.482                9        14    0.000   0.088    0.454
+    VIX_PCA 0.536        0.265  0.271 0.482                9        14    0.000   0.088    0.454
+    PCA_EVT 0.455        0.203  0.253 0.472                8        14    0.006   0.079    0.394
+VIX_PCA_EVT 0.455        0.203  0.253 0.472                8        14    0.006   0.079    0.394
+   VIX_rule 0.533        0.359  0.174 0.565               11        14    0.135   0.016    0.321
+    VIX_EVT 0.470        0.315  0.155 0.561                8        14    0.109  -0.039    0.303
+   EVT_only 0.455        0.322  0.134 0.575                8        14    0.165  -0.065    0.288
+
+Skill by era:
+period       1998-2004  2005-2011  2012-2018  2019-2025   full
+model                                                         
+EVT_only         0.203     -0.401      0.364      0.123  0.108
+PCA_EVT          0.226      0.099      0.200      0.289  0.253
+PCA_only         0.172     -0.079      0.329      0.217  0.181
+VIX_EVT          0.152     -0.055      0.380      0.160  0.214
+VIX_PCA          0.188     -0.026      0.335      0.217  0.214
+VIX_PCA_EVT      0.162      0.180      0.229      0.289  0.272
+VIX_rule         0.362      0.173      0.406      0.153  0.292
+
+Skill by rolling 10-year window:
+period       1998-2007  2001-2010  2004-2013  2007-2016  2010-2019  2013-2022  2016-2025
+model                                                                                   
+EVT_only         0.144     -0.170     -0.076      0.037      0.185      0.167      0.134
+PCA_EVT          0.082      0.142      0.170      0.217      0.145      0.183      0.253
+PCA_only         0.107     -0.026      0.102      0.126      0.204      0.268      0.271
+VIX_EVT          0.082      0.047      0.198      0.213      0.186      0.205      0.155
+VIX_PCA          0.112      0.017      0.163      0.173      0.208      0.269      0.271
+VIX_PCA_EVT      0.039      0.173      0.259      0.335      0.152      0.194      0.253
+VIX_rule         0.271      0.283      0.324      0.242      0.228      0.221      0.174
+
+best tree: VIX_PCA_EVT

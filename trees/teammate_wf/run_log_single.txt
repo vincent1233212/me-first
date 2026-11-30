@@ -1,0 +1,8 @@
+rolling PCA: 1995-08-01 to 2025-10-30
+VIX_rule: {'threshold': np.float64(17.229999542236328)}
+PCA_only: {'train': '1995-08-01 to 2019-12-02', 'leaves': np.int64(2), 'c_miss': 4.096, 'threshold': np.float64(0.21468926553672316)}
+EVT_only: {'train': '1994-01-11 to 2019-12-02', 'leaves': np.int64(9), 'c_miss': 4.216, 'threshold': np.float64(0.3304093567251462)}
+PCA_EVT: {'train': '1995-08-01 to 2019-12-02', 'leaves': np.int64(7), 'c_miss': 4.096, 'threshold': np.float64(0.3286118980169972)}
+VIX_PCA: {'train': '1995-08-01 to 2019-12-02', 'leaves': np.int64(2), 'c_miss': 4.096, 'threshold': np.float64(0.21468926553672316)}
+VIX_EVT: {'train': '1994-01-11 to 2019-12-02', 'leaves': np.int64(9), 'c_miss': 4.216, 'threshold': np.float64(0.22857142857142856)}
+VIX_PCA_EVT: {'train': '1995-08-01 to 2019-12-02', 'leaves': np.int64(3), 'c_miss': 4.096, 'threshold': np.float64(0.3286118980169972)}
