@@ -188,7 +188,7 @@ share = extreme.mean(axis=1)
 share.index = stock_ret["date"]
 feat["S"] = share.reindex(feat["date"]).to_numpy()
 
-pca = pd.read_csv(os.path.join(ROOT, "pca/pca_features _(from_1994-07-06).csv"), parse_dates=["date"])
+pca = pd.read_csv(os.path.join(ROOT, "pca/pca_features_v2.csv"), parse_dates=["date"])
 pca = pca.set_index("date").add_prefix("pca_")
 feat = feat.join(pca, on="date")
 
