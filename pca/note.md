@@ -56,7 +56,7 @@ and including the current trading day.
 | Original log-return dataset | 1990-01-02 to 2025-10-30 |
 | PCA estimation period | 1994-07-08 to 2019-12-31 |
 | PCA testing period | 2020-01-01 to 2025-10-30 |
-| Expected first complete indicator observation | 1994-08-04 |
+| Expected first complete indicator observation | 1995-01-25 |
 | Last indicator observation | 2025-10-30 |
 
 The first 19 PCA observations are excluded because the 20-day
