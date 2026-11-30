@@ -1,0 +1,46 @@
+PCA block: ['PC1_sum_20', 'T2_mean_5', 'PC1_vol_20', 'SPE_mean_5', 'PC1_share_change']
+building features
+  calendar 9025 rows, complete rows 7594, first complete 1995-08-01
+walk-forward 1998-2025
+  1998: train 593, test 252
+  1999: train 845, test 252
+  2000: train 1097, test 252
+  2001: train 1349, test 248
+  2002: train 1597, test 252
+  2003: train 1849, test 252
+  2004: train 2101, test 252
+  2005: train 2353, test 252
+  2006: train 2605, test 251
+  2007: train 2856, test 251
+  2008: train 3107, test 253
+  2009: train 3360, test 252
+  2010: train 3612, test 252
+  2011: train 3864, test 252
+  2012: train 4116, test 250
+  2013: train 4366, test 252
+  2014: train 4618, test 252
+  2015: train 4870, test 252
+  2016: train 5122, test 252
+  2017: train 5374, test 251
+  2018: train 5625, test 251
+  2019: train 5876, test 252
+  2020: train 6128, test 253
+  2021: train 6381, test 252
+  2022: train 6633, test 251
+  2023: train 6884, test 250
+  2024: train 7134, test 252
+  2025: train 7386, test 188
+metrics
+bootstrap and family tests
+episodes
+claims (section 9):
+  T1 - T0, P1: EVT features add warning information beyond a VIX-only tree, and beyond raw VIX
+  T1 - T0, P2: not shown
+  T2 - T0, P1: no effect (ci_hi < MDE)
+  T2 - T0, P2: no effect (ci_hi < MDE)
+  T3 - T0, P1: not shown
+  T3 - T0, P2: no effect (ci_hi < MDE)
+bootstrap index rows 6981; zero-return ^GSPC days on the calendar: 5
+forward fit
+  (forward fit skipped: readout run)
+done

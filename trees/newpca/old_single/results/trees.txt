@@ -1,0 +1,102 @@
+
+M1_conventional
+|--- macro_unrate <= 6.85
+|   |--- conv_vix <= 16.32
+|   |   |--- macro_cpi_yoy <= 2.86
+|   |   |   |--- conv_dgs10 <= 4.66
+|   |   |   |   |--- macro_unrate <= 5.35
+|   |   |   |   |   |--- weights: [776.00, 490.12] class: 0
+|   |   |   |   |--- macro_unrate >  5.35
+|   |   |   |   |   |--- weights: [402.00, 25.13] class: 0
+|   |   |   |--- conv_dgs10 >  4.66
+|   |   |   |   |--- weights: [224.00, 511.06] class: 1
+|   |   |--- macro_cpi_yoy >  2.86
+|   |   |   |--- weights: [591.00, 4.19] class: 0
+|   |--- conv_vix >  16.32
+|   |   |--- macro_cpi_yoy <= 2.29
+|   |   |   |--- conv_vix <= 23.94
+|   |   |   |   |--- macro_unrate <= 5.25
+|   |   |   |   |   |--- weights: [381.00, 540.39] class: 1
+|   |   |   |   |--- macro_unrate >  5.25
+|   |   |   |   |   |--- weights: [356.00, 4.19] class: 0
+|   |   |   |--- conv_vix >  23.94
+|   |   |   |   |--- weights: [338.00, 846.19] class: 1
+|   |   |--- macro_cpi_yoy >  2.29
+|   |   |   |--- macro_gdp_growth <= 7.15
+|   |   |   |   |--- weights: [686.00, 2521.81] class: 1
+|   |   |   |--- macro_gdp_growth >  7.15
+|   |   |   |   |--- weights: [65.00, 0.00] class: 0
+|--- macro_unrate >  6.85
+|   |--- weights: [1233.00, 108.92] class: 0
+
+M2_conv_PCA
+|--- macro_unrate <= 6.85
+|   |--- conv_vix <= 16.32
+|   |   |--- macro_cpi_yoy <= 2.86
+|   |   |   |--- conv_dgs10 <= 4.66
+|   |   |   |   |--- weights: [1178.00, 515.25] class: 0
+|   |   |   |--- conv_dgs10 >  4.66
+|   |   |   |   |--- weights: [224.00, 511.06] class: 1
+|   |   |--- macro_cpi_yoy >  2.86
+|   |   |   |--- weights: [591.00, 4.19] class: 0
+|   |--- conv_vix >  16.32
+|   |   |--- macro_cpi_yoy <= 2.29
+|   |   |   |--- pca_PC1_sum_20 <= -17.90
+|   |   |   |   |--- weights: [89.00, 552.96] class: 1
+|   |   |   |--- pca_PC1_sum_20 >  -17.90
+|   |   |   |   |--- weights: [986.00, 837.81] class: 0
+|   |   |--- macro_cpi_yoy >  2.29
+|   |   |   |--- weights: [751.00, 2521.81] class: 1
+|--- macro_unrate >  6.85
+|   |--- weights: [1233.00, 108.92] class: 0
+
+M3_conv_EVT
+|--- evt_ratio20 <= 0.75
+|   |--- weights: [3858.00, 1608.60] class: 0
+|--- evt_ratio20 >  0.75
+|   |--- weights: [1194.00, 3443.40] class: 1
+
+M4_conv_PCA_EVT
+|--- evt_ratio20 <= 0.75
+|   |--- weights: [3858.00, 1608.60] class: 0
+|--- evt_ratio20 >  0.75
+|   |--- weights: [1194.00, 3443.40] class: 1
+
+M5_PCA_only
+|--- pca_SPE_mean_5 <= 15.29
+|   |--- weights: [2546.00, 1126.86] class: 0
+|--- pca_SPE_mean_5 >  15.29
+|   |--- weights: [2506.00, 3925.14] class: 1
+
+M1_conventional_chg
+|--- conv_vix <= 17.72
+|   |--- conv_dgs10 <= 4.62
+|   |   |--- weights: [2140.00, 624.17] class: 0
+|   |--- conv_dgs10 >  4.62
+|   |   |--- mchg_cpi_yoy <= 0.13
+|   |   |   |--- weights: [254.00, 703.76] class: 1
+|   |   |--- mchg_cpi_yoy >  0.13
+|   |   |   |--- weights: [335.00, 0.00] class: 0
+|--- conv_vix >  17.72
+|   |--- mchg_unrate <= 2.45
+|   |   |--- weights: [2075.00, 3724.07] class: 1
+|   |--- mchg_unrate >  2.45
+|   |   |--- weights: [248.00, 0.00] class: 0
+
+M2_conv_PCA_chg
+|--- pca_SPE_mean_5 <= 15.29
+|   |--- weights: [2546.00, 1126.86] class: 0
+|--- pca_SPE_mean_5 >  15.29
+|   |--- weights: [2506.00, 3925.14] class: 1
+
+M3_conv_EVT_chg
+|--- evt_ratio20 <= 0.75
+|   |--- weights: [3858.00, 1608.60] class: 0
+|--- evt_ratio20 >  0.75
+|   |--- weights: [1194.00, 3443.40] class: 1
+
+M4_conv_PCA_EVT_chg
+|--- evt_ratio20 <= 0.75
+|   |--- weights: [3858.00, 1608.60] class: 0
+|--- evt_ratio20 >  0.75
+|   |--- weights: [1194.00, 3443.40] class: 1

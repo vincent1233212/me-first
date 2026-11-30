@@ -1,0 +1,26 @@
+train: 1995-01-25 to 2019-12-02, 6258 days
+test:  2020-01-02 to 2025-10-02, 1446 days
+cost of a missed crash: 4.19
+VIX rule: alarm when VIX > 18.4
+              model  hit_rate  false_alarm_rate  precision  skill  p_value episodes_warned
+          always_no     0.000             0.000        NaN  0.000      NaN             0/6
+           VIX_rule     0.724             0.532      0.138  0.192    0.138             5/6
+    M1_conventional     0.737             0.548      0.136  0.189    0.266             6/6
+        M2_conv_PCA     0.638             0.528      0.124  0.110    0.346             5/6
+        M3_conv_EVT     0.513             0.165      0.267  0.348    0.020             4/6
+    M4_conv_PCA_EVT     0.513             0.165      0.267  0.348    0.020             4/6
+        M5_PCA_only     0.691             0.597      0.120  0.094    0.102             6/6
+M1_conventional_chg     0.691             0.434      0.157  0.256    0.200             5/6
+    M2_conv_PCA_chg     0.691             0.597      0.120  0.094    0.102             6/6
+    M3_conv_EVT_chg     0.513             0.165      0.267  0.348    0.020             4/6
+M4_conv_PCA_EVT_chg     0.513             0.165      0.267  0.348    0.020             4/6
+              model      mse    r2_oos
+    M1_conventional 0.246741 -6.838873
+        M2_conv_PCA 0.246741 -6.838873
+        M3_conv_EVT 0.246741 -6.838873
+    M4_conv_PCA_EVT 0.246741 -6.838873
+        M5_PCA_only 0.029523  0.062067
+M1_conventional_chg 0.030239  0.039303
+    M2_conv_PCA_chg 0.030239  0.039303
+    M3_conv_EVT_chg 0.026591  0.155212
+M4_conv_PCA_EVT_chg 0.026591  0.155212

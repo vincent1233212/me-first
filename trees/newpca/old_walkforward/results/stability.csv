@@ -1,0 +1,16 @@
+model,crash_years,median_skill,years_positive,years_beat_vix,years_alarm_all_on
+M1_conventional,19,0.0,4,5,12
+M1_conventional_chg,19,0.0,2,3,13
+M2_conv_PCA,19,0.0,3,4,12
+M2_conv_PCA__staticPCA,19,0.0,3,4,12
+M2_conv_PCA_chg,19,0.0,3,6,12
+M2_conv_PCA_chg__staticPCA,19,0.0,4,6,11
+M3_conv_EVT,19,0.0,7,7,7
+M3_conv_EVT_chg,19,0.0,5,7,9
+M4_conv_PCA_EVT,19,0.0,5,7,7
+M4_conv_PCA_EVT__staticPCA,19,0.0,4,6,8
+M4_conv_PCA_EVT_chg,19,0.0,7,8,4
+M4_conv_PCA_EVT_chg__staticPCA,19,0.0,7,8,4
+M5_PCA_only,19,0.0,5,7,8
+M5_PCA_only__staticPCA,19,0.0,8,9,6
+VIX_rule,19,0.023926812104151998,11,0,3

@@ -1,0 +1,8 @@
+date 2026-12-01
+git HEAD d8caf3c
+readout: v3 code with the new PCA set
+PCA block: ['PC1_sum_20', 'T2_mean_5', 'PC1_vol_20', 'SPE_mean_5', 'PC1_share_change']
+T2: ['vix', 'PC1_sum_20', 'T2_mean_5', 'PC1_vol_20', 'SPE_mean_5', 'PC1_share_change']
+T3: ['vix', 'PC1_sum_20', 'T2_mean_5', 'PC1_vol_20', 'SPE_mean_5', 'PC1_share_change', 'evt_ratio20', 'evt_exceed20', 'evt_var99', 'evt_xi', 'evt_p3']
+TA_PCA: ['PC1_sum_20', 'T2_mean_5', 'PC1_vol_20', 'SPE_mean_5', 'PC1_share_change']
+RF_T3: ['vix', 'PC1_sum_20', 'T2_mean_5', 'PC1_vol_20', 'SPE_mean_5', 'PC1_share_change', 'evt_ratio20', 'evt_exceed20', 'evt_var99', 'evt_xi', 'evt_p3']
