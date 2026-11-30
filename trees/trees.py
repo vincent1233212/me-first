@@ -424,6 +424,48 @@ def main():
     print(metrics[metrics["period"] == "holdout"][cols_show]
           .round(3).sort_values("skill", ascending=False).to_string(index=False))
 
+    # ---- period sensitivity ------------------------------------------------
+    eras = {
+        "1998-2004": (1998, 2005),
+        "2005-2011": (2005, 2012),
+        "2012-2018": (2012, 2019),
+        "2019-2025": (2019, 2026),
+        "full": (FIRST_TEST_YEAR, LAST_TEST_YEAR + 1),
+    }
+    rolling = {
+        "1998-2007": (1998, 2008),
+        "2001-2010": (2001, 2011),
+        "2004-2013": (2004, 2014),
+        "2007-2016": (2007, 2017),
+        "2010-2019": (2010, 2020),
+        "2013-2022": (2013, 2023),
+        "2016-2025": (2016, 2026),
+    }
+    period_rows = []
+    for name, p in preds.items():
+        for label, (lo, hi) in {**eras, **rolling}.items():
+            m = (p["date"] >= pd.Timestamp(f"{lo}-01-01")) & (p["date"] < pd.Timestamp(f"{hi}-01-01"))
+            y = p.loc[m, "Y"].to_numpy()
+            a = p.loc[m, "alarm"].to_numpy()
+            if len(y) < 100:
+                continue
+            ev = evaluate(y, a)
+            ep, _, _ = episode_report(p.loc[m, "date"].to_numpy(), p.loc[m, "E"].to_numpy(), a)
+            _, pv = skill_test(y, a)
+            period_rows.append({"model": name, "period": label, "n": ev["n"],
+                                "hit": ev["hit"], "false_alarm": ev["fa"], "skill": ev["skill"],
+                                "episodes": len(ep),
+                                "episodes_warned": int(ep["warned"].sum()) if len(ep) else 0,
+                                "p_value": pv})
+    period_metrics = pd.DataFrame(period_rows)
+    period_metrics.to_csv("results/period_metrics.csv", index=False)
+    piv = period_metrics.pivot(index="model", columns="period", values="skill")
+    piv.to_csv("results/period_skill_pivot.csv")
+    print("\nSkill by era:")
+    print(piv[[c for c in eras if c in piv.columns]].round(3).to_string())
+    print("\nSkill by rolling 10-year window:")
+    print(piv[[c for c in rolling if c in piv.columns]].round(3).to_string())
+
     # predictions
     pred_out = None
     for name, p in preds.items():

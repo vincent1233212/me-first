@@ -58,6 +58,43 @@
 - The EVT-heavy trees still have median zero because the cost-optimal threshold
   alarms every day in many years.
 
+## Period sensitivity
+
+The same walk-forward predictions sliced into non-overlapping eras (skill):
+
+| model | 1998–2004 | 2005–2011 | 2012–2018 | 2019–2025 | full |
+|---|---|---|---|---|---|
+| VIX rule | 0.362 | 0.173 | 0.406 | 0.153 | 0.292 |
+| VIX + PCA + EVT | 0.162 | 0.180 | 0.229 | 0.289 | 0.272 |
+| PCA + EVT | 0.226 | 0.099 | 0.200 | 0.289 | 0.253 |
+| VIX + PCA | 0.188 | -0.026 | 0.335 | 0.217 | 0.214 |
+| VIX + EVT | 0.152 | -0.055 | 0.380 | 0.129 | 0.206 |
+| PCA only | 0.172 | -0.079 | 0.329 | 0.217 | 0.181 |
+| EVT only | 0.203 | -0.401 | 0.364 | 0.123 | 0.108 |
+
+Rolling 10-year windows (skill):
+
+| model | 1998–07 | 2001–10 | 2004–13 | 2007–16 | 2010–19 | 2013–22 | 2016–25 |
+|---|---|---|---|---|---|---|---|
+| VIX rule | 0.271 | 0.283 | 0.324 | 0.242 | 0.228 | 0.221 | 0.174 |
+| VIX + PCA + EVT | 0.039 | 0.173 | 0.259 | 0.335 | 0.152 | 0.194 | 0.253 |
+| PCA + EVT | 0.082 | 0.142 | 0.170 | 0.217 | 0.145 | 0.183 | 0.253 |
+| PCA only | 0.107 | -0.026 | 0.102 | 0.126 | 0.204 | 0.268 | 0.271 |
+| VIX + PCA | 0.112 | 0.017 | 0.163 | 0.173 | 0.208 | 0.269 | 0.271 |
+| VIX + EVT | 0.082 | 0.047 | 0.198 | 0.213 | 0.186 | 0.183 | 0.132 |
+| EVT only | 0.144 | -0.170 | -0.076 | 0.037 | 0.185 | 0.167 | 0.134 |
+
+Reading:
+- **VIX is positive in every era and every rolling window**, with its largest edge
+  in 1998–2004 and 2012–2018.
+- The **PCA-based trees improve over time**: PCA only goes from −0.026 (2001–2010)
+  to 0.271 (2016–2025); VIX + PCA + EVT peaks at 0.335 in 2007–2016.
+- **EVT only is the least stable** (−0.401 in 2005–2011, +0.364 in 2012–2018).
+- In **2019–2025** the PCA + EVT models lead (0.289) while VIX is 0.153; in
+  **1998–2004** and **2012–2018** VIX leads by a wide margin.
+- The ranking is **period-dependent**: no single model dominates all eras. VIX is
+  the most stable; the PCA models are the strongest recently.
+
 ## What the rolling PCA changed
 - Removing the look-ahead and letting the loadings adapt improved the PCA models
   substantially:
@@ -72,10 +109,12 @@
 
 ## Conclusion
 - With causal rolling PCA, the PCA models become genuine contenders: PCA only and
-  VIX + PCA win the 2016–2025 holdout, and VIX + PCA + EVT is close to VIX over
-  the full period.
-- **VIX remains the most consistent full-period benchmark**; the tree's full-period
-  edge is still small and not clearly significant against VIX (overlapping CIs).
+  VIX + PCA lead the 2016–2025 and 2019–2025 periods, and VIX + PCA + EVT is close
+  to VIX over the full period.
+- **VIX remains the most consistent benchmark**: positive in every era and rolling
+  window, and the leader in 1998–2004 and 2012–2018.
+- The ranking is **period-dependent**. The PCA models are strongest recently
+  (2019–2025), while VIX dominates the earlier eras. No model wins everywhere.
 - The threshold policy is still the main weakness: the EVT-heavy trees alarm every
   day in many years, which flattens their per-year skill. A fixed alarm budget is
   the next fix.
