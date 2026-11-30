@@ -1,0 +1,17 @@
+model,feature,importance
+M1_conventional,conv_vix,0.273
+M1_conventional,conv_dgs10,0.058
+M1_conventional,conv_rv20,0.03
+M1_conventional,macro_cpi_yoy,0.176
+M1_conventional,macro_unrate,0.375
+M1_conventional,macro_gdp_growth,0.088
+M3_conv_EVT,evt_ratio20,1.0
+M4_conv_PCA_EVT,evt_ratio20,1.0
+M5_PCA_only,pca_SPE_mean_5,1.0
+M1_conventional_chg,conv_vix,0.403
+M1_conventional_chg,conv_dgs10,0.185
+M1_conventional_chg,mchg_cpi_yoy,0.212
+M1_conventional_chg,mchg_unrate,0.199
+M2_conv_PCA_chg,pca_SPE_mean_5,1.0
+M3_conv_EVT_chg,evt_ratio20,1.0
+M4_conv_PCA_EVT_chg,evt_ratio20,1.0
