@@ -1,0 +1,93 @@
+A. walk-forward (saved predictions)
+   common days 6981: 1998-01-02 to 2025-10-02
+B. single split (refit)
+              model  n_days  stored_n   hit  stored_hit  false_alarm  stored_false_alarm  skill  stored_skill  match
+           VIX_rule    1446      1446 0.743       0.743        0.575               0.575  0.168         0.168   True
+        M3_conv_EVT    1446      1446 0.513       0.513        0.165               0.165  0.348         0.348   True
+M4_conv_PCA_EVT_chg    1446      1446 0.513       0.513        0.165               0.165  0.348         0.348   True
+        M5_PCA_only    1446      1446 0.691       0.691        0.607               0.607  0.084         0.084   True
+   common test days 1446: 2020-01-02 to 2025-10-02
+                  test               model study  auc_all  auc_fresh  auc_within_year_all  auc_within_year_fresh   hit  false_alarm  skill  precision  alarm_rate  skill_fresh  alarm_rate_fresh episodes_warned
+walk-forward 1998-2025              B2_vix    v3    0.686      0.609                0.630                  0.580 0.412        0.174  0.238      0.308       0.212        0.151             0.147           17/34
+walk-forward 1998-2025          B1_persist    v3    0.657        NaN                0.546                    NaN 0.425        0.111  0.314      0.419       0.160        0.000             0.000            7/34
+walk-forward 1998-2025                  T1    v3    0.721      0.683                0.573                  0.589 0.255        0.051  0.204      0.484       0.084        0.104             0.021            8/34
+walk-forward 1998-2025                  T3    v3    0.690      0.661                0.559                  0.599 0.291        0.063  0.228      0.465       0.099        0.083             0.032           11/34
+walk-forward 1998-2025            VIX_rule   old    0.686      0.609                0.630                  0.580 0.533        0.325  0.208      0.235       0.358        0.081             0.298           19/34
+walk-forward 1998-2025         M3_conv_EVT   old    0.615      0.581                0.559                  0.554 0.639        0.514  0.125      0.189       0.533        0.110             0.486           25/34
+walk-forward 1998-2025 M4_conv_PCA_EVT_chg   old    0.648      0.609                0.516                  0.522 0.707        0.560  0.148      0.192       0.583        0.094             0.531           24/34
+walk-forward 1998-2025         M5_PCA_only   old    0.623      0.565                0.549                  0.505 0.686        0.616  0.070      0.173       0.627        0.027             0.608           30/34
+single split 2020-2025              B2_vix    v3    0.673      0.629                0.589                  0.564 0.520        0.206  0.313      0.228       0.239        0.243             0.171             4/6
+single split 2020-2025          B1_persist    v3    0.559        NaN                0.510                    NaN 0.211        0.093  0.118      0.211       0.105        0.000             0.000             0/6
+single split 2020-2025                  T1    v3    0.743      0.739                0.614                  0.622 0.211        0.043  0.167      0.364       0.061        0.000             0.000             0/6
+single split 2020-2025                  T3    v3    0.743      0.739                0.614                  0.622 0.211        0.043  0.167      0.364       0.061        0.000             0.000             0/6
+single split 2020-2025            VIX_rule   old    0.673      0.629                0.589                  0.564 0.743        0.575  0.168      0.132       0.593        0.133             0.554             5/6
+single split 2020-2025         M3_conv_EVT   old    0.674      0.652                0.581                  0.598 0.513        0.165  0.348      0.267       0.202        0.303             0.108             4/6
+single split 2020-2025 M4_conv_PCA_EVT_chg   old    0.674      0.652                0.581                  0.598 0.513        0.165  0.348      0.267       0.202        0.303             0.108             4/6
+single split 2020-2025         M5_PCA_only   old    0.542      0.509                0.477                  0.455 0.691        0.607  0.084      0.118       0.615        0.019             0.591             6/6
+                  test               model      metric  diff_vs_raw_vix  ci_lo  ci_hi  p_one_sided  n_valid  reliable
+walk-forward 1998-2025          B1_persist     auc_all           -0.029 -0.107  0.045        0.710     2000      True
+walk-forward 1998-2025          B1_persist       skill            0.076 -0.078  0.215        0.197     2000      True
+walk-forward 1998-2025          B1_persist skill_fresh           -0.151 -0.254 -0.052        0.996     2000      True
+walk-forward 1998-2025                  T1     auc_all            0.036 -0.056  0.133        0.247     2000      True
+walk-forward 1998-2025                  T1   auc_fresh            0.074 -0.051  0.200        0.158     2000      True
+walk-forward 1998-2025                  T1       skill           -0.034 -0.214  0.139        0.582     2000      True
+walk-forward 1998-2025                  T1 skill_fresh           -0.047 -0.210  0.129        0.662     2000      True
+walk-forward 1998-2025                  T3     auc_all            0.004 -0.089  0.097        0.444     2000      True
+walk-forward 1998-2025                  T3   auc_fresh            0.052 -0.059  0.159        0.200     2000      True
+walk-forward 1998-2025                  T3       skill           -0.010 -0.211  0.189        0.500     2000      True
+walk-forward 1998-2025                  T3 skill_fresh           -0.068 -0.206  0.083        0.766     2000      True
+walk-forward 1998-2025            VIX_rule       skill           -0.030 -0.149  0.075        0.692     2000      True
+walk-forward 1998-2025            VIX_rule skill_fresh           -0.070 -0.207  0.065        0.827     2000      True
+walk-forward 1998-2025         M3_conv_EVT     auc_all           -0.071 -0.177  0.029        0.871     2000      True
+walk-forward 1998-2025         M3_conv_EVT   auc_fresh           -0.027 -0.149  0.090        0.670     2000      True
+walk-forward 1998-2025         M3_conv_EVT       skill           -0.113 -0.334  0.087        0.812     2000      True
+walk-forward 1998-2025         M3_conv_EVT skill_fresh           -0.041 -0.240  0.120        0.679     2000      True
+walk-forward 1998-2025 M4_conv_PCA_EVT_chg     auc_all           -0.038 -0.147  0.056        0.749     2000      True
+walk-forward 1998-2025 M4_conv_PCA_EVT_chg   auc_fresh            0.000 -0.109  0.106        0.528     2000      True
+walk-forward 1998-2025 M4_conv_PCA_EVT_chg       skill           -0.090 -0.239  0.037        0.876     2000      True
+walk-forward 1998-2025 M4_conv_PCA_EVT_chg skill_fresh           -0.057 -0.228  0.087        0.758     2000      True
+walk-forward 1998-2025         M5_PCA_only     auc_all           -0.062 -0.143  0.013        0.912     2000      True
+walk-forward 1998-2025         M5_PCA_only   auc_fresh           -0.044 -0.134  0.048        0.789     2000      True
+walk-forward 1998-2025         M5_PCA_only       skill           -0.168 -0.295 -0.040        0.980     2000      True
+walk-forward 1998-2025         M5_PCA_only skill_fresh           -0.124 -0.284  0.029        0.903     2000      True
+single split 2020-2025          B1_persist     auc_all           -0.115 -0.383  0.005        0.947     1993     False
+single split 2020-2025          B1_persist       skill           -0.196 -0.582 -0.053        0.978     1993     False
+single split 2020-2025          B1_persist skill_fresh           -0.243 -0.606 -0.025        0.967     1993     False
+single split 2020-2025                  T1     auc_all            0.069 -0.106  0.092        0.516     1993     False
+single split 2020-2025                  T1   auc_fresh            0.111 -0.112  0.135        0.462     1993     False
+single split 2020-2025                  T1       skill           -0.146 -0.544 -0.014        0.962     1993     False
+single split 2020-2025                  T1 skill_fresh           -0.243 -0.606 -0.025        0.967     1993     False
+single split 2020-2025                  T3     auc_all            0.069 -0.106  0.092        0.516     1993     False
+single split 2020-2025                  T3   auc_fresh            0.111 -0.112  0.135        0.462     1993     False
+single split 2020-2025                  T3       skill           -0.146 -0.544 -0.014        0.962     1993     False
+single split 2020-2025                  T3 skill_fresh           -0.243 -0.606 -0.025        0.967     1993     False
+single split 2020-2025            VIX_rule       skill           -0.145 -0.310  0.049        0.885     1993     False
+single split 2020-2025            VIX_rule skill_fresh           -0.110 -0.309  0.055        0.883     1993     False
+single split 2020-2025         M3_conv_EVT     auc_all            0.000 -0.161  0.137        0.542     1993     False
+single split 2020-2025         M3_conv_EVT   auc_fresh            0.023 -0.180  0.165        0.484     1993     False
+single split 2020-2025         M3_conv_EVT       skill            0.034 -0.228  0.256        0.358     1993     False
+single split 2020-2025         M3_conv_EVT skill_fresh            0.060 -0.276  0.301        0.326     1993     False
+single split 2020-2025 M4_conv_PCA_EVT_chg     auc_all            0.000 -0.161  0.137        0.542     1993     False
+single split 2020-2025 M4_conv_PCA_EVT_chg   auc_fresh            0.023 -0.180  0.165        0.484     1993     False
+single split 2020-2025 M4_conv_PCA_EVT_chg       skill            0.034 -0.228  0.256        0.358     1993     False
+single split 2020-2025 M4_conv_PCA_EVT_chg skill_fresh            0.060 -0.276  0.301        0.326     1993     False
+single split 2020-2025         M5_PCA_only     auc_all           -0.131 -0.317  0.005        0.947     1993     False
+single split 2020-2025         M5_PCA_only   auc_fresh           -0.119 -0.347  0.020        0.929     1993     False
+single split 2020-2025         M5_PCA_only       skill           -0.229 -0.420 -0.101        0.986     1993     False
+single split 2020-2025         M5_PCA_only skill_fresh           -0.225 -0.457 -0.080        0.986     1993     False
+v3_train: 1995-08-01 to 2019-12-02 (6128 days)
+B2_vix_cutoff: 24.700000762939453
+B1_persist_cutoff: nan
+T1_leaves: 8
+T1_cutoff: 0.7815510342345446
+T3_leaves: 8
+T3_cutoff: 0.7815510342345446
+old_train: 1994-08-04 to 2019-12-02 (6378 days)
+old_c_miss: 4.202283849918434
+old_vix_threshold: 17.809999465942383
+M3_conv_EVT_splits: 1
+M4_conv_PCA_EVT_chg_splits: 1
+M5_PCA_only_splits: 1
+walk-forward common days: 6981
+single split common test days: 1446
+

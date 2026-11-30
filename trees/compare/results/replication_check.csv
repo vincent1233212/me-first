@@ -1,0 +1,5 @@
+model,n_days,stored_n,hit,stored_hit,false_alarm,stored_false_alarm,skill,stored_skill,match
+VIX_rule,1446,1446,0.743,0.743,0.575,0.575,0.168,0.168,True
+M3_conv_EVT,1446,1446,0.513,0.513,0.165,0.165,0.348,0.348,True
+M4_conv_PCA_EVT_chg,1446,1446,0.513,0.513,0.165,0.165,0.348,0.348,True
+M5_PCA_only,1446,1446,0.691,0.691,0.607,0.607,0.084,0.084,True

@@ -1,0 +1,15 @@
+v3_train: 1995-08-01 to 2019-12-02 (6128 days)
+B2_vix_cutoff: 24.700000762939453
+B1_persist_cutoff: nan
+T1_leaves: 8
+T1_cutoff: 0.7815510342345446
+T3_leaves: 8
+T3_cutoff: 0.7815510342345446
+old_train: 1994-08-04 to 2019-12-02 (6378 days)
+old_c_miss: 4.202283849918434
+old_vix_threshold: 17.809999465942383
+M3_conv_EVT_splits: 1
+M4_conv_PCA_EVT_chg_splits: 1
+M5_PCA_only_splits: 1
+walk-forward common days: 6981
+single split common test days: 1446
