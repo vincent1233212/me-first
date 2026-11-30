@@ -1,66 +1,93 @@
-# Findings (test 2020-01 to 2025-10, 6 crash episodes)
+# Findings — purged walk-forward (1997–2025)
 
-PCA features v2 (`pca/pca_features_v2.csv`, 2026-11-30). Results with the first PCA file are in `backup_pca_v1/`.
+## Method
+- Crash label: S&P 500 loss above its rolling 99% GPD VaR; `Y = 1` if an extreme day
+  occurs in the next 20 trading days.
+- **Purged walk-forward**: expanding window, refit every year, test on the next year,
+  1997–2025 (39 episodes). The last **20 training days are dropped** before each
+  year so no training label looks into the test year.
+- **Nested time-series CV** inside each training window chooses the tree pruning;
+  the last 20% of the training window is used for probability calibration and the
+  alarm threshold. The test year is never used for any choice.
+- Two reporting periods: full 1997–2025, and the recent holdout 2016–2025
+  (14 episodes).
+- Block-bootstrap 90% CIs, shifted-alarm p-values, episode counts/lead time and
+  false-alarm days per year.
+- Frozen model list: VIX rule, PCA only, EVT only, PCA + EVT, VIX + PCA,
+  VIX + EVT, VIX + PCA + EVT.
 
-## Models
-- M1 conventional: VIX, 10y yield, 20-day volatility and return, CPI, unemployment, GDP growth
-- M2: M1 + PCA features
-- M3: M1 + EVT features (tail index, VaR, recent extreme days)
-- M4: M1 + PCA + EVT
-- M5: PCA features only
-- VIX rule (baseline): alarm when VIX > 17.8
+## Full period 1997–2025 (39 episodes)
 
-## Classification
-- VIX rule: hit 0.74, false alarm 0.58, skill 0.17, p 0.16, warned 5/6
-- M1 conventional: hit 0.74, false alarm 0.55, skill 0.19, p 0.27, warned 6/6
-- M2 + PCA: hit 1.00, false alarm 1.00, skill 0.00, warned 6/6 (pruned to no split -> alarm every day)
-- M3 + EVT: hit 0.51, false alarm 0.17, skill 0.35, p 0.02, warned 4/6
-- M4 + both: same as M3, tree only uses one EVT feature
-- M5 PCA only: hit 0.69, false alarm 0.61, skill 0.08, p 0.11, warned 6/6
-- skill = hit - false alarm (random = 0)
-- EVT best: far fewer false alarms, but misses about half the crash days
-- PCA no longer helps: M5 below VIX rule and M1, M2 useless
+| model | hit | false alarm | skill | cost | episodes | p | 90% CI |
+|---|---|---|---|---|---|---|---|
+| **VIX rule** | 0.664 | 0.352 | **0.312** | **0.519** | 31/39 | 0.014 | [0.215, 0.415] |
+| PCA + EVT | 0.812 | 0.551 | 0.261 | 0.585 | 32/39 | <0.001 | [0.165, 0.353] |
+| VIX + PCA + EVT | 0.709 | 0.475 | 0.233 | 0.592 | 30/39 | <0.001 | [0.121, 0.341] |
+| VIX + EVT | 0.752 | 0.531 | 0.221 | 0.609 | 31/39 | 0.063 | [0.118, 0.315] |
+| EVT only | 0.702 | 0.573 | 0.129 | 0.677 | 31/39 | 0.119 | [0.007, 0.248] |
+| VIX + PCA | 0.587 | 0.504 | 0.082 | 0.698 | 28/39 | 0.244 | [-0.024, 0.183] |
+| PCA only | 0.600 | 0.526 | 0.073 | 0.707 | 31/39 | 0.270 | [-0.039, 0.179] |
 
-## Regression (R2 vs predicting the training mean)
-- M1 to M4: -6.84
-- M5 PCA only: 0.06
+VIX still has the highest skill and lowest cost, but PCA + EVT is close, catches
+more episodes and is highly significant. The CIs overlap.
 
-## PCA v2 vs v1
-- v2: SPE replaced by SPE_mean_5 (5-day mean), other 4 features almost the same (corr ~1.00)
-- SPE_mean_5 vs old SPE: corr 0.76
-- v2 starts 1994-08-04 (v1 1994-07-06) -> train 20 days shorter for all models
-- M5 tree: 17 splits -> 1 split, SPE_mean_5 > 15.06 -> crash
-  - v1: hit 0.62, false alarm 0.33, skill 0.29, p 0.002
-  - v2: hit 0.69, false alarm 0.61, skill 0.08, p 0.11
-- M2 tree: 4 splits -> none, alarm always (v1 skill 0.11)
-- M1, M3, M4, VIX rule, all regressions: same to 2 decimals
-- no `pca.py` for v2 yet, but v2 SPE_mean_5 = 5-day mean of old SPE (ratio 0.999) -> same 1994-2019 PCA, no look-ahead
+## Holdout 2016–2025 (14 episodes)
 
-### Why worse (checked with ablations)
-- M5 drop: 20 fewer training days, not the new feature (old file from 1994-08-04 -> 1 split, skill 0.07)
-- old 17-split M5 came from a CV tie (cost 0.7206) -> lucky pick
-- old file: skill > 0.2 in only 3 of 81 tree settings, median 0.07 -> old result fragile
-- v2 M5: skill 0.08 in all 81 settings -> tree settings not the problem
-- M2 always alarm: caused by SPE_mean_5 (without it: 12 splits, skill 0.19)
-- other 4 PCA features: old vs new give same trees
-- PCA features weak: AUC 0.63-0.67, same in train and test
-- SPE level drifts: 1994-2003 very high, 2004-19 low, 2020-25 in between
-- one cut at 15.06 -> 61% of calm test days alarm (2021, 2023: no crash, ~half days alarm)
-- same problem as CPI levels: level = era -> would need SPE relative to its own past (decided after test -> follow-up only)
-- p 0.002 not credible: shifted-null draws ~12 independent, 9 models, 6 episodes
-- only stable result: M3/M4 EVT, same under both PCA files (p 0.02, same small test)
+| model | hit | false alarm | skill | cost | episodes | p |
+|---|---|---|---|---|---|---|
+| **PCA + EVT** | 0.455 | 0.234 | **0.221** | **0.499** | 8/14 | 0.008 |
+| VIX + PCA + EVT | 0.455 | 0.234 | 0.221 | 0.499 | 8/14 | 0.008 |
+| VIX rule | 0.533 | 0.359 | 0.174 | 0.565 | 11/14 | 0.135 |
+| EVT only | 0.455 | 0.322 | 0.134 | 0.575 | 8/14 | 0.165 |
+| VIX + EVT | 0.470 | 0.338 | 0.132 | 0.580 | 8/14 | 0.164 |
+| VIX + PCA | 0.368 | 0.428 | -0.060 | 0.714 | 8/14 | 0.709 |
+| PCA only | 0.365 | 0.449 | -0.084 | 0.734 | 10/14 | 0.767 |
 
-## Inflation problem
-- all of M1 to M4 split on CPI inflation > 4.94% -> predict 87% of stocks crash
-- in 1994-2019 inflation > 5% only in mid 2008, right before the GFC
-- 2021-2023 inflation 5-9% (post Covid), no crash -> wrong on 460 test days
-- macro levels = economic era, tree memorises one era
+On the recent holdout PCA + EVT beats VIX on skill (0.221 vs 0.174) and is
+significant, at the cost of a lower hit rate and fewer episodes warned.
 
-### Fix: macro as 1-year changes instead of levels
-- CPI 12m change, unemployment 12m change, GDP growth 4q change
-- decided after seeing the test result -> follow-up check, not the original plan
-- regression R2: M1/M2 0.04, M3/M4 0.16 (was -6.84)
-- M1 classification: hit 0.69, false alarm 0.43, skill 0.26, p 0.20, warned 5/6 (v1: 0.39, 0.30, 0.15)
-- M2 classification: only uses SPE_mean_5 -> same as M5 (v1: same as M1)
-- M3/M4 unchanged (only use EVT)
-- 10y yield still a level, M1 splits on yield > 4.62% (same risk, no failure in test)
+## Per-year stability (the important check)
+
+| model | mean yearly skill | median | years with positive skill |
+|---|---|---|---|
+| **VIX rule** | **0.134** | **0.044** | **12/29** |
+| VIX + EVT | 0.081 | 0.000 | 5/29 |
+| VIX + PCA + EVT | 0.072 | 0.000 | 6/29 |
+| EVT only | 0.060 | 0.000 | 5/29 |
+| PCA + EVT | 0.030 | 0.000 | 4/29 |
+| PCA only | 0.008 | 0.000 | 7/29 |
+| VIX + PCA | -0.006 | 0.000 | 8/29 |
+
+- **PCA + EVT's full-period skill is crisis-driven.** It is positive in only 4 of
+  29 years (mainly 2009, 2018, 2022, 2025) and has zero skill in many years
+  because the cost-optimal threshold alarms every day.
+- **The VIX rule is the only model with a positive median yearly skill** and is
+  positive in 12 of 29 years. It is the most consistent.
+- VIX + PCA + EVT produces the same holdout alarms as PCA + EVT: the tree ignores
+  VIX once EVT is present.
+
+## Threshold instability
+The cost-optimal threshold is very low when the calibration base rate is high
+(missing a crash costs ~5× a false alarm). As a result the alarm is **on every
+day in many years** (e.g. 1997–2002, 2008, 2013–2015 for PCA + EVT), where hit and
+false alarm are both 1 and skill is 0. The pooled hit rate is therefore flattered
+by these all-on years. The per-year table is the honest view.
+
+A follow-up should replace the cost-optimal threshold with a fixed alarm-rate or
+skill-maximising threshold, so the alarm is not trivially on all year.
+
+## The selected tree
+The best full-period tree (PCA + EVT) is essentially an EVT tree:
+`evt_ratio20 > 0.75` → crash; otherwise `evt_var99 <= 0.03` → crash. The PCA
+features are not used in the full fit, which matches the earlier finding that
+M4 collapses to M3.
+
+## Conclusion
+- The purged walk-forward confirms that **VIX is the most robust benchmark**: it
+  has the highest full-period skill and, more importantly, the most consistent
+  year-to-year performance.
+- **PCA + EVT is the best tree** and wins the 2016–2025 holdout, but its pooled
+  edge comes from a few crisis years; in a typical year it has no skill and often
+  alarms every day.
+- Nothing beats VIX consistently. The honest result is a qualified win on the
+  recent holdout, not a robust improvement over the benchmark.

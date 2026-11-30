@@ -1,4 +1,5 @@
 import os
+import warnings
 
 import matplotlib
 matplotlib.use("Agg")
@@ -6,7 +7,10 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from scipy.stats import genpareto
-from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor, export_text, plot_tree
+from sklearn.isotonic import IsotonicRegression
+from sklearn.tree import DecisionTreeClassifier, export_text, plot_tree
+
+warnings.filterwarnings("ignore")
 
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 os.makedirs("data", exist_ok=True)
@@ -14,13 +18,18 @@ os.makedirs("results", exist_ok=True)
 os.makedirs("figures", exist_ok=True)
 
 ROOT = ".."
-TEST_START = pd.Timestamp("2020-01-01")
-H = 20            # predict a crash in the next 20 trading days
-N_FOLDS = 5
+H = 20                       # predict a crash in the next 20 trading days
+FIRST_TEST_YEAR = 1997       # earliest year with enough history after the GPD warm-up
+LAST_TEST_YEAR = 2025
+SELECT_END = pd.Timestamp("2016-01-01")   # selection ends here; 2016-2025 is the holdout
 MIN_LEAF = 40
 MAX_DEPTH = 5
+C_MISS_REPORT = 4.0          # cost of a missed crash used when reporting
 
 
+# ---------------------------------------------------------------------------
+# Crash label
+# ---------------------------------------------------------------------------
 def rolling_gpd(losses, window=1000, refit=20, q=0.95):
     # fit a GPD to the last 1000 losses every 20 days (only past data is used)
     x = np.asarray(losses, dtype=float)
@@ -39,7 +48,7 @@ def rolling_gpd(losses, window=1000, refit=20, q=0.95):
         if u >= 0.03:
             p3 = np.mean(z > 0.03)
         elif base <= 0:
-            p3 = 0.0    # xi < 0 and 3% is beyond the largest possible loss
+            p3 = 0.0
         else:
             p3 = n_u / len(z) * base ** (-1 / xi)
         out[t:t + refit] = [xi, var99, p3]
@@ -55,14 +64,15 @@ def extreme_days(losses, var99):
     return result.to_numpy()
 
 
-def make_tree(X, y, kind, c_miss=1.0, alpha=0.0):
-    settings = dict(min_samples_leaf=MIN_LEAF, min_samples_split=3 * MIN_LEAF, max_depth=MAX_DEPTH,
-                    ccp_alpha=alpha, random_state=0)
-    if kind == "class":
-        tree = DecisionTreeClassifier(class_weight={0: 1.0, 1: c_miss}, **settings)
-        return tree.fit(X, y.astype(int))
-    tree = DecisionTreeRegressor(**settings)
-    return tree.fit(X, y)
+# ---------------------------------------------------------------------------
+# Model helpers
+# ---------------------------------------------------------------------------
+def make_tree(X, y, c_miss=1.0, alpha=0.0):
+    tree = DecisionTreeClassifier(
+        min_samples_leaf=MIN_LEAF, min_samples_split=3 * MIN_LEAF,
+        max_depth=MAX_DEPTH, ccp_alpha=alpha, random_state=0,
+        class_weight={0: 1.0, 1: c_miss})
+    return tree.fit(X, y.astype(int))
 
 
 def cost(y, pred, c_miss):
@@ -71,281 +81,341 @@ def cost(y, pred, c_miss):
     return (c_miss * missed + false_alarms) / len(y)
 
 
-def choose_alpha(X, y, kind, c_miss=1.0):
-    # candidate alphas come from the pruning path of the full tree
-    target = y.astype(int) if kind == "class" else y
-    path = make_tree(X, y, kind, c_miss).cost_complexity_pruning_path(X, target)
+def choose_alpha(X, y, c_miss=1.0, n_folds=3):
+    # nested time-series CV inside the training window (20-day purge between folds)
+    path = make_tree(X, y, c_miss).cost_complexity_pruning_path(X, y.astype(int))
     alphas = np.unique(path.ccp_alphas[path.ccp_alphas > 0])
-    if len(alphas) > 0:
-        top = 1.5 * alphas.max()
-    else:
-        top = 1.0
-    middle = np.sqrt(alphas[1:] * alphas[:-1])
-    grid = np.sort(np.unique(np.concatenate([[top], middle, [0.0]])))[::-1]
+    if len(alphas) == 0:
+        return 0.0
+    if len(alphas) > 20:
+        alphas = alphas[np.unique(np.linspace(0, len(alphas) - 1, 20).astype(int))]
+    middle = np.sqrt(alphas[1:] * alphas[:-1]) if len(alphas) > 1 else np.array([])
+    grid = np.sort(np.unique(np.concatenate([[1.5 * alphas.max()], middle, [0.0]])))[::-1]
 
-    # time-ordered cross-validation
-    scores = np.zeros((len(grid), len(folds)))
+    n = len(X)
+    edges = np.floor(np.linspace(n // 2 + 1, n + 1, n_folds + 1)).astype(int)
+    scores = np.zeros((len(grid), n_folds))
     for i, alpha in enumerate(grid):
-        for j, (train_rows, val_rows) in enumerate(folds):
-            tree = make_tree(X[train_rows], y[train_rows], kind, c_miss, alpha)
-            pred = tree.predict(X[val_rows])
-            if kind == "class":
-                scores[i, j] = cost(y[val_rows], pred, c_miss)
-            else:
-                scores[i, j] = np.mean((y[val_rows] - pred) ** 2)
+        for j in range(n_folds):
+            tr = np.arange(0, edges[j] - H - 1)
+            va = np.arange(edges[j] - 1, edges[j + 1] - 1)
+            if len(tr) < 100 or len(va) < 10:
+                scores[i, j] = np.inf
+                continue
+            tree = make_tree(X[tr], y[tr], c_miss, alpha)
+            scores[i, j] = cost(y[va], tree.predict(X[va]), c_miss)
+    return grid[int(np.argmin(np.round(scores.mean(axis=1), 12)))]
 
-    best = np.argmin(np.round(scores.mean(axis=1), 12))   # if tied, the simpler tree wins
-    return grid[best]
+
+def fit_calibrator(p, y):
+    if len(np.unique(p)) < 2 or y.sum() < 15 or (1 - y).sum() < 15:
+        return None
+    return IsotonicRegression(out_of_bounds="clip", y_min=0.0, y_max=1.0).fit(p, y)
 
 
-def evaluate(y, pred):
-    tp = np.sum((y == 1) & (pred == 1))
-    fn = np.sum((y == 1) & (pred == 0))
-    fp = np.sum((y == 0) & (pred == 1))
-    tn = np.sum((y == 0) & (pred == 0))
-    return {"n": len(y),
-            "base_rate": y.mean(),
-            "alarm_rate": pred.mean(),
-            "hit_rate": tp / (tp + fn) if tp + fn > 0 else np.nan,
-            "false_alarm_rate": fp / (fp + tn) if fp + tn > 0 else np.nan,
-            "precision": tp / (tp + fp) if tp + fp > 0 else np.nan,
-            "cost": cost(y, pred, c_miss),
-            "TP": tp, "FN": fn, "FP": fp, "TN": tn}
+def choose_threshold(p, y, c_miss):
+    grid = np.unique(np.quantile(p, np.linspace(0.0, 1.0, 101)))
+    best_t, best_c = grid[0], np.inf
+    for t in grid:
+        c = cost(y, (p >= t).astype(int), c_miss)
+        if c < best_c:
+            best_c, best_t = c, t
+    return best_t
+
+
+# ---------------------------------------------------------------------------
+# Evaluation
+# ---------------------------------------------------------------------------
+def evaluate(y, alarm):
+    tp = int(np.sum((y == 1) & (alarm == 1)))
+    fn = int(np.sum((y == 1) & (alarm == 0)))
+    fp = int(np.sum((y == 0) & (alarm == 1)))
+    tn = int(np.sum((y == 0) & (alarm == 0)))
+    hit = tp / (tp + fn) if tp + fn else np.nan
+    fa = fp / (fp + tn) if fp + tn else np.nan
+    precision = tp / (tp + fp) if tp + fp else np.nan
+    return {"n": len(y), "base_rate": float(np.mean(y)), "alarm_rate": float(np.mean(alarm)),
+            "hit": hit, "fa": fa, "precision": precision, "skill": hit - fa,
+            "cost": (C_MISS_REPORT * fn + fp) / len(y), "TP": tp, "FN": fn, "FP": fp, "TN": tn}
 
 
 def skill(y, alarm):
-    return alarm[y == 1].mean() - alarm[y == 0].mean()
+    if (y == 1).sum() == 0 or (y == 0).sum() == 0:
+        return np.nan
+    return float(alarm[y == 1].mean() - alarm[y == 0].mean())
 
 
 def skill_test(y, alarm, min_shift=250):
-    # compare with the alarm series shifted in time (keeps the clustering of alarms)
     observed = skill(y, alarm)
-    if np.std(alarm) == 0:
+    if np.std(alarm) == 0 or not np.isfinite(observed):
         return observed, np.nan
-    shifted = []
-    for s in range(min_shift, len(y) - min_shift + 1):
-        shifted.append(skill(y, np.roll(alarm, -s)))
-    p_value = np.mean(np.array(shifted) >= observed)
-    return observed, p_value
+    shifted = [skill(y, np.roll(alarm, -s)) for s in range(min_shift, len(y) - min_shift + 1)]
+    return observed, float(np.mean(np.array(shifted) >= observed))
 
 
-def crash_episodes(dates, E, alarm):
-    # extreme days less than H days apart count as one episode
+def episodes(dates, E, H=20):
     days = np.flatnonzero(E == 1)
-    starts = [days[0]]
-    ends = []
+    if len(days) == 0:
+        return []
+    starts, ends = [days[0]], []
     for prev, cur in zip(days[:-1], days[1:]):
         if cur - prev > H:
             ends.append(prev)
             starts.append(cur)
     ends.append(days[-1])
+    return list(zip(starts, ends))
+
+
+def episode_report(dates, E, alarm, H=20):
+    spans = episodes(dates, E, H)
+    if not spans:
+        return pd.DataFrame(), 0, 0.0
+    pre_mask = np.zeros(len(E), dtype=bool)
+    in_mask = np.zeros(len(E), dtype=bool)
+    rows = []
+    for s, e in spans:
+        lo = max(0, s - H)
+        pre = alarm[lo:s]
+        warned = bool(pre.any())
+        lead = np.nan
+        if warned:
+            lead = s - (lo + int(np.flatnonzero(pre == 1)[0]))
+        rows.append({"start": pd.Timestamp(dates[s]), "end": pd.Timestamp(dates[e]),
+                     "warned": warned, "lead": lead, "n_extreme": int(np.sum(E[s:e + 1] == 1))})
+        pre_mask[lo:s] = True
+        in_mask[s:e + 1] = True
+    fa_days = int(np.sum((alarm == 1) & (~pre_mask) & (~in_mask)))
+    years = (pd.Timestamp(dates[-1]) - pd.Timestamp(dates[0])).days / 365.25
+    return pd.DataFrame(rows), fa_days, years
+
+
+def block_bootstrap_ci(y, alarm, block=60, n_boot=500, seed=0):
+    rng = np.random.default_rng(seed)
+    n = len(y)
+    block = min(block, max(5, n // 4))
+    n_blocks = int(np.ceil(n / block))
+    out = []
+    for _ in range(n_boot):
+        starts = rng.integers(0, max(1, n - block), n_blocks)
+        idx = np.concatenate([np.arange(s, min(s + block, n)) for s in starts])[:n]
+        out.append(skill(y[idx], alarm[idx]))
+    return np.nanpercentile(out, [5, 50, 95])
+
+
+# ---------------------------------------------------------------------------
+# Purged walk-forward
+# ---------------------------------------------------------------------------
+def walk_forward(df, cols, years):
+    rows = []
+    for year in years:
+        start = pd.Timestamp(f"{year}-01-01")
+        end = pd.Timestamp(f"{year + 1}-01-01")
+        # purge the last H training days: their labels look into the test year
+        train = df[df["date"] < start].iloc[:-H].dropna(subset=cols + ["Y"])
+        test = df[(df["date"] >= start) & (df["date"] < end)].dropna(subset=cols + ["Y"])
+        if len(train) < 400 or len(test) < 20 or train["Y"].nunique() < 2:
+            continue
+
+        cut = int(len(train) * 0.8)
+        fit, calib = train.iloc[:cut], train.iloc[cut:]
+        c_miss = float(np.clip((1 - fit["Y"].mean()) / max(1e-6, fit["Y"].mean()), 1.0, 20.0))
+
+        X_fit, y_fit = fit[cols].to_numpy(float), fit["Y"].to_numpy()
+        alpha = choose_alpha(X_fit, y_fit, c_miss)
+        tree = make_tree(X_fit, y_fit, c_miss, alpha)
+
+        p_cal = tree.predict_proba(calib[cols].to_numpy(float))[:, 1]
+        calib_y = calib["Y"].to_numpy()
+        calibrator = fit_calibrator(p_cal, calib_y)
+        p_cal_cal = calibrator.predict(p_cal) if calibrator is not None else p_cal
+        thr = choose_threshold(p_cal_cal, calib_y, c_miss)
+
+        p_test = tree.predict_proba(test[cols].to_numpy(float))[:, 1]
+        p_test = calibrator.predict(p_test) if calibrator is not None else p_test
+
+        rows.append(pd.DataFrame({
+            "date": test["date"].to_numpy(),
+            "Y": test["Y"].to_numpy(),
+            "E": test["E"].to_numpy(),
+            "prob": p_test,
+            "alarm": (p_test >= thr).astype(int),
+        }))
+    return pd.concat(rows, ignore_index=True) if rows else pd.DataFrame()
+
+
+def walk_forward_vix(df, years):
+    rows = []
+    for year in years:
+        start = pd.Timestamp(f"{year}-01-01")
+        end = pd.Timestamp(f"{year + 1}-01-01")
+        train = df[df["date"] < start].iloc[:-H].dropna(subset=["conv_vix", "Y"])
+        test = df[(df["date"] >= start) & (df["date"] < end)].dropna(subset=["conv_vix", "Y"])
+        if len(train) < 400 or len(test) < 20:
+            continue
+        calib = train.iloc[int(len(train) * 0.8):]
+        c_miss = float(np.clip((1 - calib["Y"].mean()) / max(1e-6, calib["Y"].mean()), 1.0, 20.0))
+        thr = choose_threshold(calib["conv_vix"].to_numpy(), calib["Y"].to_numpy(), c_miss)
+        rows.append(pd.DataFrame({
+            "date": test["date"].to_numpy(),
+            "Y": test["Y"].to_numpy(),
+            "E": test["E"].to_numpy(),
+            "prob": test["conv_vix"].to_numpy(),
+            "alarm": (test["conv_vix"] >= thr).astype(int),
+        }))
+    return pd.concat(rows, ignore_index=True) if rows else pd.DataFrame()
+
+
+# ---------------------------------------------------------------------------
+# Data
+# ---------------------------------------------------------------------------
+def build_features():
+    stock_ret = pd.read_csv(os.path.join(ROOT, "data/log_returns_v2.csv"), parse_dates=["date"])
+    prices = pd.read_csv(os.path.join(ROOT, "data/prices_adj_close_v2.csv"), parse_dates=["date"])
+    prices = prices[prices["date"].isin(stock_ret["date"])]
+    prices = prices[["date", "^GSPC", "^VIX"]].rename(columns={"^GSPC": "spx", "^VIX": "vix"}).reset_index(drop=True)
+
+    ret = np.log(prices["spx"]).diff()
+    loss = -ret
+    gpd = rolling_gpd(loss)
+    E = extreme_days(loss, gpd["var99"])
+
+    feat = pd.DataFrame({"date": prices["date"], "E": E})
+    feat["evt_xi"] = gpd["xi"]
+    feat["evt_var99"] = gpd["var99"]
+    feat["evt_p3"] = gpd["p3"]
+    feat["evt_exceed20"] = pd.Series(E).rolling(20).sum()
+    feat["evt_ratio20"] = loss.rolling(20).max() / gpd["var99"]
+
+    pca = pd.read_csv(os.path.join(ROOT, "pca/pca_features_v2.csv"), parse_dates=["date"])
+    pca = pca.set_index("date").add_prefix("pca_")
+    feat = feat.join(pca, on="date")
+
+    feat["conv_vix"] = prices["vix"]
+    feat["Y"] = feat["E"].rolling(H).max().shift(-H)
+    feat.to_csv("data/features.csv", index=False, na_rep="NA", date_format="%Y-%m-%d")
+    return feat[feat["Y"].notna()].reset_index(drop=True)
+
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+def main():
+    for folder in ["results", "figures"]:
+        for f in os.listdir(folder):
+            os.remove(os.path.join(folder, f))
+
+    df = build_features()
+    print(f"rows: {len(df)}  {df['date'].min().date()} to {df['date'].max().date()}")
+
+    vix = ["conv_vix"]
+    pca_cols = [c for c in df.columns if c.startswith("pca_")]
+    evt = [c for c in df.columns if c.startswith("evt_")]
+
+    models = {
+        "PCA_only": pca_cols,
+        "EVT_only": evt,
+        "PCA_EVT": pca_cols + evt,
+        "VIX_PCA": vix + pca_cols,
+        "VIX_EVT": vix + evt,
+        "VIX_PCA_EVT": vix + pca_cols + evt,
+    }
+    print("frozen model list:", ["VIX_rule"] + list(models))
+
+    years = range(FIRST_TEST_YEAR, LAST_TEST_YEAR + 1)
+    preds = {"VIX_rule": walk_forward_vix(df, years)}
+    for name, cols in models.items():
+        print(f"purged walk-forward: {name}")
+        preds[name] = walk_forward(df, cols, years)
 
     rows = []
-    for s, e in zip(starts, ends):
-        before = alarm[max(0, s - H):s]
-        rows.append({"start": dates[s], "end": dates[e],
-                     "n_extreme_days": int(np.sum(E[s:e + 1] == 1)),
-                     "warned": bool(s > 0 and np.any(before == 1))})
-    return pd.DataFrame(rows)
+    year_rows = []
+    episode_rows = []
+    for name, p in preds.items():
+        for period, mask in [("selection", p["date"] < SELECT_END),
+                             ("holdout", p["date"] >= SELECT_END),
+                             ("full", pd.Series(True, index=p.index))]:
+            y = p.loc[mask, "Y"].to_numpy()
+            a = p.loc[mask, "alarm"].to_numpy()
+            dates = p.loc[mask, "date"].to_numpy()
+            E = p.loc[mask, "E"].to_numpy()
+            ev = evaluate(y, a)
+            ep, fa_days, n_years = episode_report(dates, E, a)
+            ci = block_bootstrap_ci(y, a)
+            sk, pv = skill_test(y, a)
+            rows.append({
+                "model": name, "period": period,
+                "n": ev["n"], "base_rate": ev["base_rate"], "alarm_rate": ev["alarm_rate"],
+                "hit": ev["hit"], "false_alarm": ev["fa"], "precision": ev["precision"],
+                "skill": ev["skill"], "cost": ev["cost"],
+                "episodes": len(ep), "episodes_warned": int(ep["warned"].sum()) if len(ep) else 0,
+                "median_lead": float(ep.loc[ep["warned"], "lead"].median()) if len(ep) and ep["warned"].any() else np.nan,
+                "fa_days_per_year": fa_days / n_years if n_years else np.nan,
+                "ci_low": ci[0], "ci_high": ci[2], "p_value": pv,
+            })
+            if period == "full" and len(ep):
+                e2 = ep.copy()
+                e2.insert(0, "model", name)
+                episode_rows.append(e2)
 
+        # per-year stability
+        for year, q in p.groupby(p["date"].dt.year):
+            ev = evaluate(q["Y"].to_numpy(), q["alarm"].to_numpy())
+            year_rows.append({"model": name, "year": int(year), "hit": ev["hit"],
+                              "false_alarm": ev["fa"], "skill": ev["skill"],
+                              "alarm_rate": ev["alarm_rate"]})
 
-def available_from(df, col, lag):
-    # macro data and yields can only be used after they are published
-    z = df.dropna(subset=[col]).copy()
-    z["date"] = z["date"] + lag
-    z = z[["date", col]].sort_values("date")
-    return pd.merge_asof(feat[["date"]], z, on="date")[col].to_numpy()
+    metrics = pd.DataFrame(rows)
+    metrics.to_csv("results/walkforward_metrics.csv", index=False)
+    pd.DataFrame(year_rows).to_csv("results/walkforward_by_year.csv", index=False)
+    pd.concat(episode_rows, ignore_index=True).to_csv("results/episodes.csv", index=False)
 
+    cols_show = ["model", "hit", "false_alarm", "skill", "cost", "episodes_warned", "episodes", "p_value", "ci_low", "ci_high"]
+    print("\nFull period 1997-2025, purged walk-forward:")
+    print(metrics[metrics["period"] == "full"][cols_show]
+          .round(3).sort_values("skill", ascending=False).to_string(index=False))
+    print("\nHoldout 2016-2025:")
+    print(metrics[metrics["period"] == "holdout"][cols_show]
+          .round(3).sort_values("skill", ascending=False).to_string(index=False))
 
-# prices
-# keep only S&P 500 trading days (the calendar of log_returns_v2.csv)
-stock_ret = pd.read_csv(os.path.join(ROOT, "data/log_returns_v2.csv"), parse_dates=["date"])
-prices = pd.read_csv(os.path.join(ROOT, "data/prices_adj_close_v2.csv"), parse_dates=["date"])
-prices = prices[prices["date"].isin(stock_ret["date"])]
-prices = prices[["date", "^GSPC", "^VIX"]].rename(columns={"^GSPC": "spx", "^VIX": "vix"}).reset_index(drop=True)
+    # predictions
+    pred_out = None
+    for name, p in preds.items():
+        q = p[["date", "Y", "E", "prob", "alarm"]].copy()
+        q.columns = ["date", "Y", "E"] + [f"{name}_{c}" for c in ["prob", "alarm"]]
+        pred_out = q if pred_out is None else pred_out.merge(q, on=["date", "Y", "E"], how="outer")
+    pred_out.to_csv("results/walkforward_predictions.csv", index=False)
 
-# features
-ret = np.log(prices["spx"]).diff()
-loss = -ret
+    # timeline and interpretable tree for the best full-period tree
+    fm = metrics[(metrics["period"] == "full") & (metrics["model"].isin(models))]
+    best_tree = fm.sort_values("skill", ascending=False).iloc[0]["model"]
+    print(f"\nbest tree: {best_tree}")
 
-gpd = rolling_gpd(loss)
-E = extreme_days(loss, gpd["var99"])
-
-feat = pd.DataFrame({"date": prices["date"], "E": E, "S": np.nan})
-feat["evt_xi"] = gpd["xi"]
-feat["evt_var99"] = gpd["var99"]
-feat["evt_p3"] = gpd["p3"]
-feat["evt_exceed20"] = pd.Series(E).rolling(20).sum()
-feat["evt_ratio20"] = loss.rolling(20).max() / gpd["var99"]
-
-# S = share of the 50 stocks with an extreme loss
-stocks = [c for c in stock_ret.columns if c not in ["date", "^GSPC", "^VIX"]]
-extreme = pd.DataFrame()
-for s in stocks:
-    stock_loss = -stock_ret[s]
-    extreme[s] = extreme_days(stock_loss, rolling_gpd(stock_loss)["var99"])
-share = extreme.mean(axis=1)
-share.index = stock_ret["date"]
-feat["S"] = share.reindex(feat["date"]).to_numpy()
-
-pca = pd.read_csv(os.path.join(ROOT, "pca/pca_features_v2.csv"), parse_dates=["date"])
-pca = pca.set_index("date").add_prefix("pca_")
-feat = feat.join(pca, on="date")
-
-feat["conv_vix"] = prices["vix"]
-feat["conv_vix_chg20"] = np.log(prices["vix"]).diff(20)
-yields = pd.read_csv(os.path.join(ROOT, "data/dgs10.csv"), parse_dates=["date"])
-feat["conv_dgs10"] = available_from(yields, "dgs10", pd.Timedelta(days=1))
-feat["conv_dgs10_chg20"] = feat["conv_dgs10"].diff(20)
-feat["conv_rv20"] = np.sqrt(252 * (ret ** 2).rolling(20).mean())
-feat["conv_ret20"] = ret.rolling(20).sum()
-
-macro = pd.read_csv(os.path.join(ROOT, "data/macro_monthly.csv"), parse_dates=["date"])
-feat["macro_cpi_yoy"] = available_from(macro, "cpi_yoy", pd.DateOffset(months=2))
-feat["macro_unrate"] = available_from(macro, "unrate", pd.DateOffset(months=2))
-quarterly = macro[macro["date"].dt.month.isin([1, 4, 7, 10])]
-feat["macro_gdp_growth"] = available_from(quarterly, "gdp_growth", pd.DateOffset(months=4))
-
-# the same macro variables as changes over one year (levels let a tree memorise 2008)
-macro["cpi_chg12"] = macro["cpi_yoy"].diff(12)
-macro["unrate_chg12"] = macro["unrate"].diff(12)
-quarterly = quarterly.assign(gdp_chg4=quarterly["gdp_growth"].diff(4))
-feat["mchg_cpi_yoy"] = available_from(macro, "cpi_chg12", pd.DateOffset(months=2))
-feat["mchg_unrate"] = available_from(macro, "unrate_chg12", pd.DateOffset(months=2))
-feat["mchg_gdp_growth"] = available_from(quarterly, "gdp_chg4", pd.DateOffset(months=4))
-
-feat.to_csv("data/features.csv", index=False, na_rep="NA", date_format="%Y-%m-%d")
-
-# targets and train/test split
-df = feat.copy()
-df["Y"] = df["E"].rolling(H).max().shift(-H)       # 1 if any extreme day in the next H days
-df["Ymax"] = df["S"].rolling(H).max().shift(-H)    # largest share of stocks in extreme loss in the next H days
-
-features = [c for c in df.columns if c.startswith(("conv_", "pca_", "evt_", "macro_", "mchg_"))]
-do_regression = df["S"].notna().any()
-needed = features + ["Y"]
-if do_regression:
-    needed.append("Ymax")
-df = df.dropna(subset=needed).reset_index(drop=True)
-
-train = df[df["date"] < TEST_START].iloc[:-H].reset_index(drop=True)   # last H days would see into the test period
-test = df[df["date"] >= TEST_START].reset_index(drop=True)
-y_train = train["Y"].to_numpy()
-y_test = test["Y"].to_numpy()
-c_miss = (1 - y_train.mean()) / y_train.mean()   # missing a crash costs more than a false alarm
-
-print(f"train: {train['date'].min().date()} to {train['date'].max().date()}, {len(train)} days")
-print(f"test:  {test['date'].min().date()} to {test['date'].max().date()}, {len(test)} days")
-print(f"cost of a missed crash: {c_miss:.2f}")
-
-# folds for cross-validation: expanding window, 20-day gap before each validation block
-n = len(train)
-edges = np.floor(np.linspace(n // 2 + 1, n + 1, N_FOLDS + 1)).astype(int)
-folds = []
-for j in range(N_FOLDS):
-    train_rows = np.arange(0, edges[j] - H - 1)
-    val_rows = np.arange(edges[j] - 1, edges[j + 1] - 1)
-    folds.append((train_rows, val_rows))
-
-conv = [f for f in features if f.startswith(("conv_", "macro_"))]
-conv_chg = [f for f in features if f.startswith(("conv_", "mchg_"))]
-pca_cols = [f for f in features if f.startswith("pca_")]
-evt = [f for f in features if f.startswith("evt_")]
-models = {"M1_conventional": conv,
-          "M2_conv_PCA": conv + pca_cols,
-          "M3_conv_EVT": conv + evt,
-          "M4_conv_PCA_EVT": conv + pca_cols + evt,
-          "M5_PCA_only": pca_cols,
-          # same models with macro changes instead of levels
-          "M1_conventional_chg": conv_chg,
-          "M2_conv_PCA_chg": conv_chg + pca_cols,
-          "M3_conv_EVT_chg": conv_chg + evt,
-          "M4_conv_PCA_EVT_chg": conv_chg + pca_cols + evt}
-
-# baselines
-thresholds = np.unique(np.quantile(train["conv_vix"], np.arange(0.50, 0.995, 0.01)))
-costs = [cost(y_train, (train["conv_vix"] > th).to_numpy().astype(int), c_miss) for th in thresholds]
-vix_threshold = thresholds[np.argmin(costs)]
-print(f"VIX rule: alarm when VIX > {vix_threshold:.1f}")
-
-alarms = pd.DataFrame({"date": test["date"], "E": test["E"]})
-alarms["always_no"] = 0
-alarms["VIX_rule"] = (test["conv_vix"] > vix_threshold).astype(int)
-n_splits = {"always_no": 0, "VIX_rule": 0}
-
-# trees
-trees = {}
-importance = []
-reg_results = []
-
-for name, cols in models.items():
-    X_train = train[cols].to_numpy(float)
-    X_test = test[cols].to_numpy(float)
-
-    alpha = choose_alpha(X_train, y_train, "class", c_miss)
-    tree = make_tree(X_train, y_train, "class", c_miss, alpha)
-    trees[name] = tree
-    alarms[name] = tree.predict(X_test)
-    n_splits[name] = tree.tree_.node_count - tree.get_n_leaves()
-    for col, imp in zip(cols, tree.feature_importances_):
-        if imp > 0:
-            importance.append({"model": name, "feature": col, "importance": round(imp, 3)})
-
-    if do_regression:
-        ymax_train = train["Ymax"].to_numpy()
-        alpha_r = choose_alpha(X_train, ymax_train, "reg")
-        reg_tree = make_tree(X_train, ymax_train, "reg", alpha=alpha_r)
-        pred = reg_tree.predict(X_test)
-        mse = np.mean((test["Ymax"] - pred) ** 2)
-        mse_mean = np.mean((test["Ymax"] - ymax_train.mean()) ** 2)
-        reg_results.append({"model": name, "mse": mse, "r2_oos": 1 - mse / mse_mean})
-
-# results
-results = []
-episode_list = []
-dates = test["date"].dt.strftime("%Y-%m-%d").to_numpy()
-for name in ["always_no", "VIX_rule"] + list(models):
-    pred = alarms[name].to_numpy()
-    sk, p_value = skill_test(y_test, pred.astype(float))
-    ep = crash_episodes(dates, test["E"].to_numpy(), pred)
-    ep.insert(0, "model", name)
-    episode_list.append(ep)
-    row = {"model": name, **evaluate(y_test, pred), "n_splits": n_splits[name], "skill": sk, "p_value": p_value,
-           "episodes_warned": f"{ep['warned'].sum()}/{len(ep)}"}
-    results.append(row)
-
-results = pd.DataFrame(results).round(3)
-results.to_csv("results/classification.csv", index=False)
-pd.concat(episode_list).to_csv("results/episodes.csv", index=False)
-pd.DataFrame(importance).to_csv("results/importance.csv", index=False)
-if do_regression:
-    pd.DataFrame(reg_results).to_csv("results/regression.csv", index=False)
-
-with open("results/trees.txt", "w") as f:
-    for name, tree in trees.items():
-        f.write(f"\n{name}\n")
-        f.write(export_text(tree, feature_names=models[name], show_weights=True))
-
-# figures
-for name, tree in trees.items():
-    plt.figure(figsize=(14, 9))
-    plot_tree(tree, feature_names=models[name], class_names=["no crash", "crash"], filled=True, impurity=False, fontsize=7)
-    plt.title(name)
-    plt.savefig(f"figures/tree_{name}.png", dpi=110, bbox_inches="tight")
+    fig, axes = plt.subplots(2, 1, figsize=(16, 7), sharex=True)
+    for ax, name in zip(axes, [best_tree, "VIX_rule"]):
+        q = preds[name]
+        ax.fill_between(q["date"], 0, 1, where=q["alarm"] == 1, color="lightgrey", step="mid")
+        for day in q.loc[q["E"] == 1, "date"]:
+            ax.axvline(day, color="red", linewidth=0.6)
+        ax.set_yticks([])
+        ax.set_title(f"{name} (grey = alarm, red = extreme day)")
+    plt.tight_layout()
+    plt.savefig("figures/timeline_walkforward.png", dpi=110)
     plt.close()
 
-fig, axes = plt.subplots(3, 1, figsize=(16, 9), sharex=True)
-for ax, name in zip(axes, ["VIX_rule", "M5_PCA_only", "M4_conv_PCA_EVT"]):
-    ax.fill_between(alarms["date"], 0, 1, where=alarms[name] == 1, color="lightgrey", step="mid")
-    for day in alarms.loc[alarms["E"] == 1, "date"]:
-        ax.axvline(day, color="red")
-    ax.set_yticks([])
-    ax.set_title(name + " (grey = alarm, red = extreme day)")
-plt.tight_layout()
-plt.savefig("figures/test_timeline.png", dpi=110)
-plt.close()
+    cols = models[best_tree]
+    train = df[df["date"] < SELECT_END].iloc[:-H].dropna(subset=cols + ["Y"])
+    c_miss = float(np.clip((1 - train["Y"].mean()) / max(1e-6, train["Y"].mean()), 1.0, 20.0))
+    alpha = choose_alpha(train[cols].to_numpy(float), train["Y"].to_numpy(), c_miss)
+    tree = make_tree(train[cols].to_numpy(float), train["Y"].to_numpy(), c_miss, alpha)
+    with open(f"results/tree_{best_tree}.txt", "w") as fh:
+        fh.write(export_text(tree, feature_names=cols, show_weights=True))
+    plt.figure(figsize=(16, 9))
+    plot_tree(tree, feature_names=cols, class_names=["no crash", "crash"],
+              filled=True, impurity=False, fontsize=7)
+    plt.title(best_tree)
+    plt.savefig(f"figures/tree_{best_tree}.png", dpi=110, bbox_inches="tight")
+    plt.close()
 
-# summary
-print(results[["model", "hit_rate", "false_alarm_rate", "precision", "skill", "p_value", "episodes_warned"]].to_string(index=False))
-if do_regression:
-    print(pd.DataFrame(reg_results).to_string(index=False))
+
+if __name__ == "__main__":
+    main()
