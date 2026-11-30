@@ -7,7 +7,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from scipy.stats import genpareto
+from sklearn.decomposition import PCA
 from sklearn.isotonic import IsotonicRegression
+from sklearn.preprocessing import StandardScaler
 from sklearn.tree import DecisionTreeClassifier, export_text, plot_tree
 
 warnings.filterwarnings("ignore")
@@ -19,7 +21,7 @@ os.makedirs("figures", exist_ok=True)
 
 ROOT = ".."
 H = 20                       # predict a crash in the next 20 trading days
-FIRST_TEST_YEAR = 1997       # earliest year with enough history after the GPD warm-up
+FIRST_TEST_YEAR = 1998       # rolling PCA needs a 250-day warm-up from 1994-07
 LAST_TEST_YEAR = 2025
 SELECT_END = pd.Timestamp("2016-01-01")   # selection ends here; 2016-2025 is the holdout
 MIN_LEAF = 40
@@ -62,6 +64,49 @@ def extreme_days(losses, var99):
     result = (loss > var_yesterday).astype(float)
     result[loss.isna() | var_yesterday.isna()] = np.nan
     return result.to_numpy()
+
+
+# ---------------------------------------------------------------------------
+# Rolling PCA (causal)
+# ---------------------------------------------------------------------------
+def rolling_pca_features(returns, window=250, refit=20, n_components=7):
+    # fit scaler/PCA on the trailing window only, then apply the loadings to the
+    # next `refit` days. The features never use future data.
+    X = returns.to_numpy(float)
+    n = len(X)
+    pc1 = np.full(n, np.nan)
+    t2 = np.full(n, np.nan)
+    spe = np.full(n, np.nan)
+
+    for t in range(window, n, refit):
+        z = X[t - window:t]
+        if np.isnan(z).any():
+            continue
+        scaler = StandardScaler().fit(z)
+        pca = PCA(n_components=n_components).fit(scaler.transform(z))
+        # keep PC1 pointing in the market direction so PC1_sum_20 stays comparable
+        if pca.components_[0].sum() < 0:
+            pca.components_[0] *= -1.0
+
+        block = X[t:t + refit]
+        if np.isnan(block).any():
+            block = np.nan_to_num(block, nan=0.0)
+        zb = scaler.transform(block)
+        scores = pca.transform(zb)
+
+        pc1[t:t + refit] = scores[:, 0]
+        t2[t:t + refit] = np.sum(scores ** 2 / pca.explained_variance_[:n_components], axis=1)
+        rec = pca.inverse_transform(scores)
+        spe[t:t + refit] = np.sum((zb - rec) ** 2, axis=1)
+
+    f = pd.DataFrame(index=returns.index)
+    s1 = pd.Series(pc1, index=returns.index)
+    f["PC1_vol_5"] = s1.rolling(5).std()
+    f["PC1_vol_20"] = s1.rolling(20).std()
+    f["PC1_sum_20"] = s1.rolling(20).sum()
+    f["T2_mean_5"] = pd.Series(t2, index=returns.index).rolling(5).mean()
+    f["SPE_mean_5"] = pd.Series(spe, index=returns.index).rolling(5).mean()
+    return f
 
 
 # ---------------------------------------------------------------------------
@@ -286,9 +331,11 @@ def build_features():
     feat["evt_exceed20"] = pd.Series(E).rolling(20).sum()
     feat["evt_ratio20"] = loss.rolling(20).max() / gpd["var99"]
 
-    pca = pd.read_csv(os.path.join(ROOT, "pca/pca_features_v2.csv"), parse_dates=["date"])
-    pca = pca.set_index("date").add_prefix("pca_")
+    stocks = [c for c in stock_ret.columns if c not in ["date", "^GSPC", "^VIX"]]
+    pca = rolling_pca_features(stock_ret.set_index("date")[stocks].loc["1994-07-08":])
+    pca = pca.add_prefix("pca_")
     feat = feat.join(pca, on="date")
+    print(f"rolling PCA: {pca.dropna().index.min().date()} to {pca.index.max().date()}")
 
     feat["conv_vix"] = prices["vix"]
     feat["Y"] = feat["E"].rolling(H).max().shift(-H)
@@ -370,10 +417,10 @@ def main():
     pd.concat(episode_rows, ignore_index=True).to_csv("results/episodes.csv", index=False)
 
     cols_show = ["model", "hit", "false_alarm", "skill", "cost", "episodes_warned", "episodes", "p_value", "ci_low", "ci_high"]
-    print("\nFull period 1997-2025, purged walk-forward:")
+    print(f"\nFull period {FIRST_TEST_YEAR}-{LAST_TEST_YEAR}, purged walk-forward:")
     print(metrics[metrics["period"] == "full"][cols_show]
           .round(3).sort_values("skill", ascending=False).to_string(index=False))
-    print("\nHoldout 2016-2025:")
+    print(f"\nHoldout {SELECT_END.year}-{LAST_TEST_YEAR}:")
     print(metrics[metrics["period"] == "holdout"][cols_show]
           .round(3).sort_values("skill", ascending=False).to_string(index=False))
 

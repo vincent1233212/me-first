@@ -1,93 +1,89 @@
-# Findings — purged walk-forward (1997–2025)
+# Findings — causal rolling PCA + purged walk-forward (1998–2025)
 
-## Method
-- Crash label: S&P 500 loss above its rolling 99% GPD VaR; `Y = 1` if an extreme day
-  occurs in the next 20 trading days.
-- **Purged walk-forward**: expanding window, refit every year, test on the next year,
-  1997–2025 (39 episodes). The last **20 training days are dropped** before each
-  year so no training label looks into the test year.
-- **Nested time-series CV** inside each training window chooses the tree pruning;
-  the last 20% of the training window is used for probability calibration and the
-  alarm threshold. The test year is never used for any choice.
-- Two reporting periods: full 1997–2025, and the recent holdout 2016–2025
-  (14 episodes).
-- Block-bootstrap 90% CIs, shifted-alarm p-values, episode counts/lead time and
-  false-alarm days per year.
-- Frozen model list: VIX rule, PCA only, EVT only, PCA + EVT, VIX + PCA,
-  VIX + EVT, VIX + PCA + EVT.
+## What changed
+- The static `pca_features_v2.csv` was fitted on 1994–2019, so for any test year
+  before 2020 its PCA features contained future information.
+- `trees/trees.py` now computes **rolling PCA inside the script**:
+  - every 20 trading days, fit `StandardScaler` + `PCA` (7 components) on the
+    trailing **250 days** of the 50 stock returns;
+  - apply those loadings to the next 20 days (never uses future data);
+  - fix the PC1 sign so it points in the market direction;
+  - features: `PC1_vol_5`, `PC1_vol_20`, `PC1_sum_20`, `T2_mean_5`, `SPE_mean_5`.
+- The rolling PCA starts 1995-08-01, so the walk-forward starts **1998** (the
+  250-day warm-up from 1994-07 is needed). 1997 is no longer tested.
+- Evaluation is unchanged: purged walk-forward (last 20 training days dropped),
+  annual refit, nested time-series CV, isotonic calibration, calibration
+  threshold, block-bootstrap CIs, per-year table.
 
-## Full period 1997–2025 (39 episodes)
+## Full period 1998–2025 (35 episodes)
 
 | model | hit | false alarm | skill | cost | episodes | p | 90% CI |
 |---|---|---|---|---|---|---|---|
-| **VIX rule** | 0.664 | 0.352 | **0.312** | **0.519** | 31/39 | 0.014 | [0.215, 0.415] |
-| PCA + EVT | 0.812 | 0.551 | 0.261 | 0.585 | 32/39 | <0.001 | [0.165, 0.353] |
-| VIX + PCA + EVT | 0.709 | 0.475 | 0.233 | 0.592 | 30/39 | <0.001 | [0.121, 0.341] |
-| VIX + EVT | 0.752 | 0.531 | 0.221 | 0.609 | 31/39 | 0.063 | [0.118, 0.315] |
-| EVT only | 0.702 | 0.573 | 0.129 | 0.677 | 31/39 | 0.119 | [0.007, 0.248] |
-| VIX + PCA | 0.587 | 0.504 | 0.082 | 0.698 | 28/39 | 0.244 | [-0.024, 0.183] |
-| PCA only | 0.600 | 0.526 | 0.073 | 0.707 | 31/39 | 0.270 | [-0.039, 0.179] |
-
-VIX still has the highest skill and lowest cost, but PCA + EVT is close, catches
-more episodes and is highly significant. The CIs overlap.
+| **VIX rule** | 0.629 | 0.337 | **0.292** | **0.518** | 27/35 | 0.016 | [0.182, 0.393] |
+| VIX + PCA + EVT | 0.734 | 0.461 | 0.272 | 0.557 | 28/35 | <0.001 | [0.167, 0.367] |
+| PCA + EVT | 0.707 | 0.454 | 0.253 | 0.568 | 27/35 | <0.001 | [0.156, 0.343] |
+| VIX + PCA | 0.623 | 0.409 | 0.214 | 0.583 | 26/35 | 0.068 | [0.090, 0.309] |
+| VIX + EVT | 0.726 | 0.520 | 0.206 | 0.611 | 27/35 | 0.087 | [0.105, 0.305] |
+| PCA only | 0.555 | 0.374 | 0.181 | 0.596 | 24/35 | 0.104 | [0.063, 0.278] |
+| EVT only | 0.671 | 0.563 | 0.108 | 0.682 | 27/35 | 0.187 | [-0.009, 0.227] |
 
 ## Holdout 2016–2025 (14 episodes)
 
 | model | hit | false alarm | skill | cost | episodes | p |
 |---|---|---|---|---|---|---|
-| **PCA + EVT** | 0.455 | 0.234 | **0.221** | **0.499** | 8/14 | 0.008 |
-| VIX + PCA + EVT | 0.455 | 0.234 | 0.221 | 0.499 | 8/14 | 0.008 |
+| **PCA only** | 0.536 | 0.265 | **0.271** | **0.482** | 9/14 | <0.001 |
+| VIX + PCA | 0.536 | 0.265 | 0.271 | 0.482 | 9/14 | <0.001 |
+| PCA + EVT | 0.455 | 0.203 | 0.253 | 0.472 | 8/14 | 0.006 |
+| VIX + PCA + EVT | 0.455 | 0.203 | 0.253 | 0.472 | 8/14 | 0.006 |
 | VIX rule | 0.533 | 0.359 | 0.174 | 0.565 | 11/14 | 0.135 |
 | EVT only | 0.455 | 0.322 | 0.134 | 0.575 | 8/14 | 0.165 |
 | VIX + EVT | 0.470 | 0.338 | 0.132 | 0.580 | 8/14 | 0.164 |
-| VIX + PCA | 0.368 | 0.428 | -0.060 | 0.714 | 8/14 | 0.709 |
-| PCA only | 0.365 | 0.449 | -0.084 | 0.734 | 10/14 | 0.767 |
 
-On the recent holdout PCA + EVT beats VIX on skill (0.221 vs 0.174) and is
-significant, at the cost of a lower hit rate and fewer episodes warned.
+## Per-year stability
 
-## Per-year stability (the important check)
-
-| model | mean yearly skill | median | years with positive skill |
+| model | mean yearly skill | median | years positive |
 |---|---|---|---|
-| **VIX rule** | **0.134** | **0.044** | **12/29** |
-| VIX + EVT | 0.081 | 0.000 | 5/29 |
-| VIX + PCA + EVT | 0.072 | 0.000 | 6/29 |
-| EVT only | 0.060 | 0.000 | 5/29 |
-| PCA + EVT | 0.030 | 0.000 | 4/29 |
-| PCA only | 0.008 | 0.000 | 7/29 |
-| VIX + PCA | -0.006 | 0.000 | 8/29 |
+| **VIX rule** | **0.141** | **0.068** | **12/28** |
+| VIX + PCA + EVT | 0.117 | 0.000 | 6/28 |
+| PCA + EVT | 0.117 | 0.000 | 6/28 |
+| **PCA only** | 0.094 | **0.098** | **10/28** |
+| VIX + EVT | 0.086 | 0.000 | 5/28 |
+| VIX + PCA | 0.076 | 0.000 | 8/28 |
+| EVT only | 0.064 | 0.000 | 5/28 |
 
-- **PCA + EVT's full-period skill is crisis-driven.** It is positive in only 4 of
-  29 years (mainly 2009, 2018, 2022, 2025) and has zero skill in many years
-  because the cost-optimal threshold alarms every day.
-- **The VIX rule is the only model with a positive median yearly skill** and is
-  positive in 12 of 29 years. It is the most consistent.
-- VIX + PCA + EVT produces the same holdout alarms as PCA + EVT: the tree ignores
-  VIX once EVT is present.
+- VIX still has the best average and median yearly skill, and the most positive
+  years.
+- **PCA only has the best median yearly skill among the trees** (0.098) and
+  positive skill in 10/28 years — the most consistent tree.
+- The EVT-heavy trees still have median zero because the cost-optimal threshold
+  alarms every day in many years.
 
-## Threshold instability
-The cost-optimal threshold is very low when the calibration base rate is high
-(missing a crash costs ~5× a false alarm). As a result the alarm is **on every
-day in many years** (e.g. 1997–2002, 2008, 2013–2015 for PCA + EVT), where hit and
-false alarm are both 1 and skill is 0. The pooled hit rate is therefore flattered
-by these all-on years. The per-year table is the honest view.
-
-A follow-up should replace the cost-optimal threshold with a fixed alarm-rate or
-skill-maximising threshold, so the alarm is not trivially on all year.
-
-## The selected tree
-The best full-period tree (PCA + EVT) is essentially an EVT tree:
-`evt_ratio20 > 0.75` → crash; otherwise `evt_var99 <= 0.03` → crash. The PCA
-features are not used in the full fit, which matches the earlier finding that
-M4 collapses to M3.
+## What the rolling PCA changed
+- Removing the look-ahead and letting the loadings adapt improved the PCA models
+  substantially:
+  - PCA only, full period: 0.073 (static v2) → **0.181** (rolling);
+  - PCA only, holdout: −0.084 → **0.271**;
+  - VIX + PCA, holdout: −0.060 → **0.271**;
+  - VIX + PCA + EVT, full period: 0.233 (static) → **0.272**.
+- The best full-period tree is VIX + PCA + EVT, and it now actually uses PCA:
+  `evt_ratio20`, `evt_var99`, `evt_p3`, `evt_xi`, and `pca_PC1_vol_20 > 2.59`.
+- PCA only is the most consistent tree by median yearly skill and wins the
+  recent holdout.
 
 ## Conclusion
-- The purged walk-forward confirms that **VIX is the most robust benchmark**: it
-  has the highest full-period skill and, more importantly, the most consistent
-  year-to-year performance.
-- **PCA + EVT is the best tree** and wins the 2016–2025 holdout, but its pooled
-  edge comes from a few crisis years; in a typical year it has no skill and often
-  alarms every day.
-- Nothing beats VIX consistently. The honest result is a qualified win on the
-  recent holdout, not a robust improvement over the benchmark.
+- With causal rolling PCA, the PCA models become genuine contenders: PCA only and
+  VIX + PCA win the 2016–2025 holdout, and VIX + PCA + EVT is close to VIX over
+  the full period.
+- **VIX remains the most consistent full-period benchmark**; the tree's full-period
+  edge is still small and not clearly significant against VIX (overlapping CIs).
+- The threshold policy is still the main weakness: the EVT-heavy trees alarm every
+  day in many years, which flattens their per-year skill. A fixed alarm budget is
+  the next fix.
+
+## Caveats
+- The test starts 1998 because of the 250-day rolling-PCA warm-up; 1997 is not
+  covered.
+- 35 episodes; regime shifts and wide confidence intervals.
+- No credit spreads, yield curve, VIX term structure or other markets yet.
+- The static `pca_features_v2.csv` is no longer used by `trees.py`; it stays in
+  `pca/` for reference.

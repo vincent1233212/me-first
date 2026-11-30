@@ -1,7 +1,0 @@
-|--- evt_ratio20 <= 0.75
-|   |--- evt_var99 <= 0.03
-|   |   |--- weights: [660.00, 803.85] class: 1
-|   |--- evt_var99 >  0.03
-|   |   |--- weights: [2651.00, 414.62] class: 0
-|--- evt_ratio20 >  0.75
-|   |--- weights: [1034.00, 3126.54] class: 1
