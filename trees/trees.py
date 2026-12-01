@@ -23,7 +23,7 @@ ROOT = ".."
 H = 20                       # predict a crash in the next 20 trading days
 FIRST_TEST_YEAR = 1998       # rolling PCA needs a 250-day warm-up from 1994-07
 LAST_TEST_YEAR = 2025
-SELECT_END = pd.Timestamp("2016-01-01")   # selection ends here; 2016-2025 is the holdout
+SPLIT_START = pd.Timestamp("2020-01-01")   # split test: train before 2020, test 2020-2025
 MIN_LEAF = 40
 MAX_DEPTH = 5
 C_MISS_REPORT = 4.0          # cost of a missed crash used when reporting
@@ -311,6 +311,58 @@ def walk_forward_vix(df, years):
 
 
 # ---------------------------------------------------------------------------
+# Single split test: train before 2020, test 2020-2025
+# ---------------------------------------------------------------------------
+def split_test(df, cols, split_start=SPLIT_START):
+    train = df[df["date"] < split_start].iloc[:-H].dropna(subset=cols + ["Y"])
+    test = df[df["date"] >= split_start].dropna(subset=cols + ["Y"])
+    if len(train) < 400 or len(test) < 20 or train["Y"].nunique() < 2:
+        return pd.DataFrame()
+
+    cut = int(len(train) * 0.8)
+    fit, calib = train.iloc[:cut], train.iloc[cut:]
+    c_miss = float(np.clip((1 - fit["Y"].mean()) / max(1e-6, fit["Y"].mean()), 1.0, 20.0))
+
+    X_fit, y_fit = fit[cols].to_numpy(float), fit["Y"].to_numpy()
+    alpha = choose_alpha(X_fit, y_fit, c_miss)
+    tree = make_tree(X_fit, y_fit, c_miss, alpha)
+
+    p_cal = tree.predict_proba(calib[cols].to_numpy(float))[:, 1]
+    calib_y = calib["Y"].to_numpy()
+    calibrator = fit_calibrator(p_cal, calib_y)
+    p_cal_cal = calibrator.predict(p_cal) if calibrator is not None else p_cal
+    thr = choose_threshold(p_cal_cal, calib_y, c_miss)
+
+    p_test = tree.predict_proba(test[cols].to_numpy(float))[:, 1]
+    p_test = calibrator.predict(p_test) if calibrator is not None else p_test
+
+    return pd.DataFrame({
+        "date": test["date"].to_numpy(),
+        "Y": test["Y"].to_numpy(),
+        "E": test["E"].to_numpy(),
+        "prob": p_test,
+        "alarm": (p_test >= thr).astype(int),
+    })
+
+
+def split_test_vix(df, split_start=SPLIT_START):
+    train = df[df["date"] < split_start].iloc[:-H].dropna(subset=["conv_vix", "Y"])
+    test = df[df["date"] >= split_start].dropna(subset=["conv_vix", "Y"])
+    if len(train) < 400 or len(test) < 20:
+        return pd.DataFrame()
+    calib = train.iloc[int(len(train) * 0.8):]
+    c_miss = float(np.clip((1 - calib["Y"].mean()) / max(1e-6, calib["Y"].mean()), 1.0, 20.0))
+    thr = choose_threshold(calib["conv_vix"].to_numpy(), calib["Y"].to_numpy(), c_miss)
+    return pd.DataFrame({
+        "date": test["date"].to_numpy(),
+        "Y": test["Y"].to_numpy(),
+        "E": test["E"].to_numpy(),
+        "prob": test["conv_vix"].to_numpy(),
+        "alarm": (test["conv_vix"] >= thr).astype(int),
+    })
+
+
+# ---------------------------------------------------------------------------
 # Data
 # ---------------------------------------------------------------------------
 def build_features():
@@ -374,13 +426,46 @@ def main():
         print(f"purged walk-forward: {name}")
         preds[name] = walk_forward(df, cols, years)
 
+    # ---- single split test: train before 2020, test 2020-2025 ---------------
+    split_preds = {"VIX_rule": split_test_vix(df)}
+    for name, cols in models.items():
+        print(f"split test 2020-2025: {name}")
+        split_preds[name] = split_test(df, cols)
+
+    split_rows = []
+    for name, p in split_preds.items():
+        if p.empty:
+            continue
+        ev = evaluate(p["Y"].to_numpy(), p["alarm"].to_numpy())
+        ep, fa_days, n_years = episode_report(p["date"].to_numpy(), p["E"].to_numpy(), p["alarm"].to_numpy())
+        ci = block_bootstrap_ci(p["Y"].to_numpy(), p["alarm"].to_numpy())
+        _, pv = skill_test(p["Y"].to_numpy(), p["alarm"].to_numpy())
+        split_rows.append({
+            "model": name, "n": ev["n"], "base_rate": ev["base_rate"], "alarm_rate": ev["alarm_rate"],
+            "hit": ev["hit"], "false_alarm": ev["fa"], "precision": ev["precision"],
+            "skill": ev["skill"], "cost": ev["cost"],
+            "episodes": len(ep), "episodes_warned": int(ep["warned"].sum()) if len(ep) else 0,
+            "median_lead": float(ep.loc[ep["warned"], "lead"].median()) if len(ep) and ep["warned"].any() else np.nan,
+            "fa_days_per_year": fa_days / n_years if n_years else np.nan,
+            "ci_low": ci[0], "ci_high": ci[2], "p_value": pv,
+        })
+    split_metrics = pd.DataFrame(split_rows).sort_values("skill", ascending=False)
+    split_metrics.to_csv("results/split_metrics.csv", index=False)
+
+    split_out = None
+    for name, p in split_preds.items():
+        if p.empty:
+            continue
+        q = p[["date", "Y", "E", "prob", "alarm"]].copy()
+        q.columns = ["date", "Y", "E"] + [f"{name}_{c}" for c in ["prob", "alarm"]]
+        split_out = q if split_out is None else split_out.merge(q, on=["date", "Y", "E"], how="outer")
+    split_out.to_csv("results/split_predictions.csv", index=False)
+
     rows = []
     year_rows = []
     episode_rows = []
     for name, p in preds.items():
-        for period, mask in [("selection", p["date"] < SELECT_END),
-                             ("holdout", p["date"] >= SELECT_END),
-                             ("full", pd.Series(True, index=p.index))]:
+        for period, mask in [("full", pd.Series(True, index=p.index))]:
             y = p.loc[mask, "Y"].to_numpy()
             a = p.loc[mask, "alarm"].to_numpy()
             dates = p.loc[mask, "date"].to_numpy()
@@ -420,9 +505,8 @@ def main():
     print(f"\nFull period {FIRST_TEST_YEAR}-{LAST_TEST_YEAR}, purged walk-forward:")
     print(metrics[metrics["period"] == "full"][cols_show]
           .round(3).sort_values("skill", ascending=False).to_string(index=False))
-    print(f"\nHoldout {SELECT_END.year}-{LAST_TEST_YEAR}:")
-    print(metrics[metrics["period"] == "holdout"][cols_show]
-          .round(3).sort_values("skill", ascending=False).to_string(index=False))
+    print(f"\nSplit test {SPLIT_START.year}-{LAST_TEST_YEAR} (train before {SPLIT_START.year}):")
+    print(split_metrics[cols_show].round(3).to_string(index=False))
 
     # ---- period sensitivity ------------------------------------------------
     eras = {
@@ -491,8 +575,20 @@ def main():
     plt.savefig("figures/timeline_walkforward.png", dpi=110)
     plt.close()
 
+    fig, axes = plt.subplots(2, 1, figsize=(16, 5), sharex=True)
+    for ax, name in zip(axes, [best_tree, "VIX_rule"]):
+        q = split_preds[name]
+        ax.fill_between(q["date"], 0, 1, where=q["alarm"] == 1, color="lightgrey", step="mid")
+        for day in q.loc[q["E"] == 1, "date"]:
+            ax.axvline(day, color="red", linewidth=0.6)
+        ax.set_yticks([])
+        ax.set_title(f"{name} — split test 2020-2025")
+    plt.tight_layout()
+    plt.savefig("figures/timeline_split_2020_2025.png", dpi=110)
+    plt.close()
+
     cols = models[best_tree]
-    train = df[df["date"] < SELECT_END].iloc[:-H].dropna(subset=cols + ["Y"])
+    train = df[df["date"] < SPLIT_START].iloc[:-H].dropna(subset=cols + ["Y"])
     c_miss = float(np.clip((1 - train["Y"].mean()) / max(1e-6, train["Y"].mean()), 1.0, 20.0))
     alpha = choose_alpha(train[cols].to_numpy(float), train["Y"].to_numpy(), c_miss)
     tree = make_tree(train[cols].to_numpy(float), train["Y"].to_numpy(), c_miss, alpha)
@@ -501,7 +597,7 @@ def main():
     plt.figure(figsize=(16, 9))
     plot_tree(tree, feature_names=cols, class_names=["no crash", "crash"],
               filled=True, impurity=False, fontsize=7)
-    plt.title(best_tree)
+    plt.title(f"{best_tree} (trained through {SPLIT_START.year - 1})")
     plt.savefig(f"figures/tree_{best_tree}.png", dpi=110, bbox_inches="tight")
     plt.close()
 
