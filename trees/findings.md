@@ -1,13 +1,13 @@
 # Findings — split and rolling tests (1998–2025)
 
 ## What changed
-- **2016–2025 holdout removed.** The walk-forward already makes every year
-  out-of-sample; there is no separate holdout.
-- **New split test**: train on everything before 2020, test 2020–2025.
-- **Rolling test**: the existing purged walk-forward 1998–2025.
-- Both tests use the **same models, same rolling PCA, same tree settings, same
-  threshold procedure**.
-- Causal rolling PCA (250-day window, refit every 20 days) is used throughout.
+- **2016–2025 holdout removed.**
+- **New split test: first 80% of days train, last 20% test.**
+  - Train through **2019-05-21**; test **2019-05-22 to 2025-10-02**
+    (1,601 days, 7 crash episodes).
+- **Rolling test**: purged walk-forward 1998–2025.
+- Both tests use the same models, causal rolling PCA, tree settings and threshold
+  procedure.
 
 ## Models
 - VIX rule (benchmark)
@@ -30,24 +30,24 @@
 | PCA only | 0.555 | 0.374 | 0.306 | 0.181 | 24/35 | 0.104 | [0.063, 0.278] |
 | EVT only | 0.671 | 0.563 | 0.264 | 0.108 | 27/35 | 0.187 | [-0.009, 0.227] |
 
-## Split test 2020–2025 (train before 2020, 6 episodes)
+## Split test 20/80 (test 2019-05-22 to 2025-10-02, 7 episodes)
 
-| model | hit | false alarm | precision | skill | episodes | p |
-|---|---|---|---|---|---|---|
-| **EVT only** | 0.513 | 0.165 | 0.267 | **0.348** | 4/6 | 0.020 |
-| VIX + EVT | 0.513 | 0.165 | 0.267 | 0.348 | 4/6 | 0.020 |
-| PCA + EVT | 0.513 | 0.165 | 0.267 | 0.348 | 4/6 | 0.020 |
-| **VIX + PCA + EVT** | 0.513 | 0.165 | 0.267 | **0.348** | 4/6 | 0.020 |
-| PCA only | 0.474 | 0.183 | 0.233 | 0.291 | 4/6 | 0.000 |
-| VIX + PCA | 0.474 | 0.183 | 0.233 | 0.291 | 4/6 | 0.000 |
-| VIX rule | 0.750 | 0.614 | 0.126 | 0.136 | 5/6 | 0.199 |
+| model | hit | false alarm | precision | skill | episodes | p | 90% CI |
+|---|---|---|---|---|---|---|---|
+| **EVT only** | 0.475 | 0.179 | 0.251 | **0.296** | 4/7 | 0.019 | [0.104, 0.491] |
+| VIX + EVT | 0.475 | 0.179 | 0.251 | 0.296 | 4/7 | 0.019 | [0.104, 0.491] |
+| PCA + EVT | 0.475 | 0.179 | 0.251 | 0.296 | 4/7 | 0.019 | [0.104, 0.491] |
+| **VIX + PCA + EVT** | 0.475 | 0.179 | 0.251 | **0.296** | 4/7 | 0.019 | [0.104, 0.491] |
+| PCA only | 0.402 | 0.175 | 0.224 | 0.227 | 4/7 | <0.001 | [0.037, 0.405] |
+| VIX + PCA | 0.402 | 0.175 | 0.224 | 0.227 | 4/7 | <0.001 | [0.037, 0.405] |
+| VIX rule | 0.721 | 0.662 | 0.120 | 0.058 | 7/7 | 0.350 | [-0.137, 0.271] |
 
 - In the split test, **EVT, VIX+EVT, PCA+EVT and VIX+PCA+EVT produce identical
-  alarms**: the tree uses only the EVT features.
+  alarms**: the fitted tree is a single split on `evt_ratio20 > 0.75`.
 - **PCA only and VIX+PCA are also identical**: the tree uses only the PCA
   features.
-- The EVT-heavy trees beat the VIX rule on skill (0.348 vs 0.136), but the VIX
-  rule warns one more episode and has a much higher false-alarm rate.
+- The EVT-heavy trees beat the VIX rule on skill (0.296 vs 0.058); the VIX rule
+  warns all 7 episodes but fires on 66% of calm days.
 
 ## Per-year stability (rolling test)
 
@@ -74,23 +74,20 @@
 | EVT only | 0.203 | -0.401 | 0.364 | 0.123 | 0.108 |
 
 ## What the two tests say
-- **Split test 2020–2025**: the EVT-heavy trees look strong (skill 0.348, 4/6
-  episodes) and the VIX rule looks weak (0.136, 5/6 but 61% false alarms).
-- **Rolling test 1998–2025**: **VIX is the most consistent** (skill 0.292, 27/35
-  episodes, positive in 12/28 years), while **VIX+PCA+EVT is the best tree**
-  (0.272, 28/35).
+- **Split test 20/80 (2019–2025)**: the EVT-heavy trees look strong (skill 0.296,
+  4/7 episodes) and the VIX rule looks weak (0.058, 7/7 but 66% false alarms).
+- **Rolling test 1998–2025**: **VIX is the most consistent** (skill 0.292, 27/35),
+  while **VIX+PCA+EVT is the best tree** (0.272, 28/35).
 - The split test's tree advantage is **period-specific**; the rolling test shows
   the tree is competitive but not dominant.
 - **VIX+PCA+EVT** is the final product: best full-period tree, ties the best split
-  skill, and is the only model that combines all three information sources in the
-  model family (even when the tree itself picks mostly EVT splits).
+  skill, and is the only model family that combines all three information sources.
 
 ## Caveats
-- The split test has only **6 episodes**; its p-values are indicative, not
-  definitive.
+- The split test has only **7 episodes**; its p-values are indicative.
 - The rolling test has **35 episodes**; confidence intervals are wide.
 - The alarm threshold is **cost-optimal** on the calibration slice and can be very
   low in high-base-rate years; a fixed top-20% budget is a natural alternative.
-- The 2020–2025 period had already been seen, so the split test is a readout, not
+- The 2019–2025 period had already been seen, so the split test is a readout, not
   an untouched holdout.
 - No credit spreads, yield curve or other markets.

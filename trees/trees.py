@@ -23,7 +23,7 @@ ROOT = ".."
 H = 20                       # predict a crash in the next 20 trading days
 FIRST_TEST_YEAR = 1998       # rolling PCA needs a 250-day warm-up from 1994-07
 LAST_TEST_YEAR = 2025
-SPLIT_START = pd.Timestamp("2020-01-01")   # split test: train before 2020, test 2020-2025
+TEST_FRACTION = 0.20         # split test: first 80% train, last 20% test
 MIN_LEAF = 40
 MAX_DEPTH = 5
 C_MISS_REPORT = 4.0          # cost of a missed crash used when reporting
@@ -311,9 +311,9 @@ def walk_forward_vix(df, years):
 
 
 # ---------------------------------------------------------------------------
-# Single split test: train before 2020, test 2020-2025
+# Single split test: first 80% train, last 20% test
 # ---------------------------------------------------------------------------
-def split_test(df, cols, split_start=SPLIT_START):
+def split_test(df, cols, split_start):
     train = df[df["date"] < split_start].iloc[:-H].dropna(subset=cols + ["Y"])
     test = df[df["date"] >= split_start].dropna(subset=cols + ["Y"])
     if len(train) < 400 or len(test) < 20 or train["Y"].nunique() < 2:
@@ -345,7 +345,7 @@ def split_test(df, cols, split_start=SPLIT_START):
     })
 
 
-def split_test_vix(df, split_start=SPLIT_START):
+def split_test_vix(df, split_start):
     train = df[df["date"] < split_start].iloc[:-H].dropna(subset=["conv_vix", "Y"])
     test = df[df["date"] >= split_start].dropna(subset=["conv_vix", "Y"])
     if len(train) < 400 or len(test) < 20:
@@ -406,6 +406,11 @@ def main():
     df = build_features()
     print(f"rows: {len(df)}  {df['date'].min().date()} to {df['date'].max().date()}")
 
+    split_idx = int(round((1 - TEST_FRACTION) * len(df)))
+    split_start = df.iloc[split_idx]["date"]
+    print(f"split: train through {df.iloc[split_idx - 1]['date'].date()}, "
+          f"test {split_start.date()} to {df['date'].max().date()} ({len(df) - split_idx} days)")
+
     vix = ["conv_vix"]
     pca_cols = [c for c in df.columns if c.startswith("pca_")]
     evt = [c for c in df.columns if c.startswith("evt_")]
@@ -426,11 +431,11 @@ def main():
         print(f"purged walk-forward: {name}")
         preds[name] = walk_forward(df, cols, years)
 
-    # ---- single split test: train before 2020, test 2020-2025 ---------------
-    split_preds = {"VIX_rule": split_test_vix(df)}
+    # ---- single split test: first 80% train, last 20% test -----------------
+    split_preds = {"VIX_rule": split_test_vix(df, split_start)}
     for name, cols in models.items():
-        print(f"split test 2020-2025: {name}")
-        split_preds[name] = split_test(df, cols)
+        print(f"split test 20/80: {name}")
+        split_preds[name] = split_test(df, cols, split_start)
 
     split_rows = []
     for name, p in split_preds.items():
@@ -505,7 +510,7 @@ def main():
     print(f"\nFull period {FIRST_TEST_YEAR}-{LAST_TEST_YEAR}, purged walk-forward:")
     print(metrics[metrics["period"] == "full"][cols_show]
           .round(3).sort_values("skill", ascending=False).to_string(index=False))
-    print(f"\nSplit test {SPLIT_START.year}-{LAST_TEST_YEAR} (train before {SPLIT_START.year}):")
+    print(f"\nSplit test 20/80 (test from {split_start.date()}):")
     print(split_metrics[cols_show].round(3).to_string(index=False))
 
     # ---- period sensitivity ------------------------------------------------
@@ -582,13 +587,13 @@ def main():
         for day in q.loc[q["E"] == 1, "date"]:
             ax.axvline(day, color="red", linewidth=0.6)
         ax.set_yticks([])
-        ax.set_title(f"{name} — split test 2020-2025")
+        ax.set_title(f"{name} — split test 20/80 (from {split_start.date()})")
     plt.tight_layout()
-    plt.savefig("figures/timeline_split_2020_2025.png", dpi=110)
+    plt.savefig("figures/timeline_split_20_80.png", dpi=110)
     plt.close()
 
     cols = models[best_tree]
-    train = df[df["date"] < SPLIT_START].iloc[:-H].dropna(subset=cols + ["Y"])
+    train = df[df["date"] < split_start].iloc[:-H].dropna(subset=cols + ["Y"])
     c_miss = float(np.clip((1 - train["Y"].mean()) / max(1e-6, train["Y"].mean()), 1.0, 20.0))
     alpha = choose_alpha(train[cols].to_numpy(float), train["Y"].to_numpy(), c_miss)
     tree = make_tree(train[cols].to_numpy(float), train["Y"].to_numpy(), c_miss, alpha)
@@ -597,7 +602,7 @@ def main():
     plt.figure(figsize=(16, 9))
     plot_tree(tree, feature_names=cols, class_names=["no crash", "crash"],
               filled=True, impurity=False, fontsize=7)
-    plt.title(f"{best_tree} (trained through {SPLIT_START.year - 1})")
+    plt.title(f"{best_tree} (trained through {train['date'].max().date()})")
     plt.savefig(f"figures/tree_{best_tree}.png", dpi=110, bbox_inches="tight")
     plt.close()
 

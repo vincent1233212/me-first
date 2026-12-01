@@ -1,4 +1,4 @@
 |--- evt_ratio20 <= 0.75
-|   |--- weights: [3757.00, 1567.20] class: 0
+|   |--- weights: [3676.00, 1480.08] class: 0
 |--- evt_ratio20 >  0.75
-|   |--- weights: [1165.00, 3354.80] class: 1
+|   |--- weights: [1118.00, 3313.92] class: 1
