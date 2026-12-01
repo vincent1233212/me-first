@@ -449,11 +449,14 @@ def build_features():
 # Main
 # ---------------------------------------------------------------------------
 def main():
-    for folder in ["results", "figures"]:
-        for f in os.listdir(folder):
-            path = os.path.join(folder, f)
-            if os.path.isfile(path) and os.path.basename(path) != "README.md":
-                os.remove(path)
+    for f in os.listdir("results"):
+        path = os.path.join("results", f)
+        if os.path.isfile(path):
+            os.remove(path)
+    for f in os.listdir("figures"):
+        path = os.path.join("figures", f)
+        if os.path.isfile(path) and (f.startswith("tree_") or f.startswith("timeline_")):
+            os.remove(path)
 
     df = build_features()
     print(f"rows: {len(df)}  {df['date'].min().date()} to {df['date'].max().date()}")
