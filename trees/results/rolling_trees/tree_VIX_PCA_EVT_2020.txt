@@ -1,0 +1,5 @@
+trained through 2019-12-02 | alpha 0.06209 | c_miss 4.08
+|--- evt_ratio20 <= 0.75
+|   |--- weights: [3757.00, 1567.20] class: 0
+|--- evt_ratio20 >  0.75
+|   |--- weights: [1165.00, 3354.80] class: 1

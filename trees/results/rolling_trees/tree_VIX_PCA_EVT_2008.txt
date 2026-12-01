@@ -1,0 +1,17 @@
+trained through 2007-11-30 | alpha 0.01288 | c_miss 3.32
+|--- evt_ratio20 <= 0.54
+|   |--- evt_p3 <= 0.01
+|   |   |--- pca_SPE_mean_5 <= 32.43
+|   |   |   |--- weights: [235.00, 66.43] class: 0
+|   |   |--- pca_SPE_mean_5 >  32.43
+|   |   |   |--- weights: [90.00, 212.56] class: 1
+|   |--- evt_p3 >  0.01
+|   |   |--- weights: [807.00, 3.32] class: 0
+|--- evt_ratio20 >  0.54
+|   |--- evt_var99 <= 0.03
+|   |   |--- weights: [423.00, 1345.12] class: 1
+|   |--- evt_var99 >  0.03
+|   |   |--- conv_vix <= 22.79
+|   |   |   |--- weights: [329.00, 89.67] class: 0
+|   |   |--- conv_vix >  22.79
+|   |   |   |--- weights: [504.00, 670.90] class: 1

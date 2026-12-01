@@ -363,6 +363,56 @@ def split_test_vix(df, split_start):
 
 
 # ---------------------------------------------------------------------------
+# Rolling per-year trees (for the presentation)
+# ---------------------------------------------------------------------------
+def save_rolling_trees(df, cols, model_name, years):
+    os.makedirs("results/rolling_trees", exist_ok=True)
+    os.makedirs("figures/rolling_trees", exist_ok=True)
+    rows, trees, dates = [], {}, {}
+
+    for year in years:
+        start = pd.Timestamp(f"{year}-01-01")
+        train = df[df["date"] < start].iloc[:-H].dropna(subset=cols + ["Y"])
+        if len(train) < 400 or train["Y"].nunique() < 2:
+            continue
+        c_miss = float(np.clip((1 - train["Y"].mean()) / max(1e-6, train["Y"].mean()), 1.0, 20.0))
+        alpha = choose_alpha(train[cols].to_numpy(float), train["Y"].to_numpy(), c_miss)
+        tree = make_tree(train[cols].to_numpy(float), train["Y"].to_numpy(), c_miss, alpha)
+
+        trees[year] = tree
+        dates[year] = train["date"].max().date()
+        rows.append({"year": year, "trained_through": dates[year],
+                     "n_leaves": tree.get_n_leaves(), "depth": tree.get_depth(),
+                     "root_feature": cols[tree.tree_.feature[0]],
+                     "root_threshold": float(tree.tree_.threshold[0]),
+                     "alpha": alpha, "c_miss": c_miss})
+
+        with open(f"results/rolling_trees/tree_{model_name}_{year}.txt", "w") as fh:
+            fh.write(f"trained through {dates[year]} | alpha {alpha:.4g} | c_miss {c_miss:.2f}\n")
+            fh.write(export_text(tree, feature_names=cols, show_weights=True))
+
+        plt.figure(figsize=(12, 8))
+        plot_tree(tree, feature_names=cols, class_names=["no crash", "crash"],
+                  filled=True, impurity=False, fontsize=8)
+        plt.title(f"{model_name} — trained through {dates[year]}")
+        plt.savefig(f"figures/rolling_trees/tree_{model_name}_{year}.png", dpi=110, bbox_inches="tight")
+        plt.close()
+
+    pd.DataFrame(rows).to_csv("results/rolling_trees/summary.csv", index=False)
+
+    if trees:
+        fig, axes = plt.subplots(2, 2, figsize=(20, 14))
+        for ax, (year, tree) in zip(axes.flatten(), trees.items()):
+            plot_tree(tree, feature_names=cols, class_names=["no crash", "crash"],
+                      filled=True, impurity=False, fontsize=7, ax=ax)
+            ax.set_title(f"{year} model — trained through {dates[year]}")
+        fig.suptitle(f"{model_name}: rolling trees", fontsize=15)
+        fig.tight_layout()
+        fig.savefig(f"figures/rolling_trees/rolling_trees_{model_name}.png", dpi=110, bbox_inches="tight")
+        plt.close()
+
+
+# ---------------------------------------------------------------------------
 # Data
 # ---------------------------------------------------------------------------
 def build_features():
@@ -401,7 +451,9 @@ def build_features():
 def main():
     for folder in ["results", "figures"]:
         for f in os.listdir(folder):
-            os.remove(os.path.join(folder, f))
+            path = os.path.join(folder, f)
+            if os.path.isfile(path) and os.path.basename(path) != "README.md":
+                os.remove(path)
 
     df = build_features()
     print(f"rows: {len(df)}  {df['date'].min().date()} to {df['date'].max().date()}")
@@ -605,6 +657,8 @@ def main():
     plt.title(f"{best_tree} (trained through {train['date'].max().date()})")
     plt.savefig(f"figures/tree_{best_tree}.png", dpi=110, bbox_inches="tight")
     plt.close()
+
+    save_rolling_trees(df, models[best_tree], best_tree, [2000, 2008, 2020, 2025])
 
 
 if __name__ == "__main__":

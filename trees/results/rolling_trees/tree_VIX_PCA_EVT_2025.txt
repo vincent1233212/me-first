@@ -1,0 +1,41 @@
+trained through 2024-12-02 | alpha 0.003563 | c_miss 4.59
+|--- evt_ratio20 <= 0.75
+|   |--- evt_var99 <= 0.03
+|   |   |--- evt_var99 <= 0.03
+|   |   |   |--- evt_p3 <= 0.00
+|   |   |   |   |--- weights: [122.00, 440.35] class: 1
+|   |   |   |--- evt_p3 >  0.00
+|   |   |   |   |--- pca_PC1_vol_20 <= 4.26
+|   |   |   |   |   |--- weights: [960.00, 573.37] class: 0
+|   |   |   |   |--- pca_PC1_vol_20 >  4.26
+|   |   |   |   |   |--- weights: [44.00, 151.37] class: 1
+|   |   |--- evt_var99 >  0.03
+|   |   |   |--- weights: [15.00, 238.52] class: 1
+|   |--- evt_var99 >  0.03
+|   |   |--- evt_xi <= 0.23
+|   |   |   |--- conv_vix <= 30.31
+|   |   |   |   |--- weights: [2863.00, 105.50] class: 0
+|   |   |   |--- conv_vix >  30.31
+|   |   |   |   |--- evt_var99 <= 0.05
+|   |   |   |   |   |--- weights: [18.00, 100.91] class: 1
+|   |   |   |   |--- evt_var99 >  0.05
+|   |   |   |   |   |--- weights: [88.00, 0.00] class: 0
+|   |   |--- evt_xi >  0.23
+|   |   |   |--- conv_vix <= 24.38
+|   |   |   |   |--- weights: [512.00, 174.31] class: 0
+|   |   |   |--- conv_vix >  24.38
+|   |   |   |   |--- evt_var99 <= 0.04
+|   |   |   |   |   |--- weights: [60.00, 256.87] class: 1
+|   |   |   |   |--- evt_var99 >  0.04
+|   |   |   |   |   |--- weights: [43.00, 0.00] class: 0
+|--- evt_ratio20 >  0.75
+|   |--- evt_p3 <= 0.01
+|   |   |--- weights: [541.00, 2683.39] class: 1
+|   |--- evt_p3 >  0.01
+|   |   |--- evt_exceed20 <= 2.50
+|   |   |   |--- evt_xi <= 0.10
+|   |   |   |   |--- weights: [225.00, 45.87] class: 0
+|   |   |   |--- evt_xi >  0.10
+|   |   |   |   |--- weights: [544.00, 876.11] class: 1
+|   |   |--- evt_exceed20 >  2.50
+|   |   |   |--- weights: [29.00, 417.42] class: 1

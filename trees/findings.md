@@ -73,6 +73,27 @@
 | PCA only | 0.172 | -0.079 | 0.329 | 0.217 | 0.181 |
 | EVT only | 0.203 | -0.401 | 0.364 | 0.123 | 0.108 |
 
+## Rolling trees over time
+
+The illustrative VIX+PCA+EVT tree, refitted on all data before selected years
+(not the 80/20 fit subset used inside each walk-forward fold):
+
+| year | trained through | leaves | depth | root split |
+|---|---|---|---|---|
+| 2000 | 1999-12-02 | 2 | 1 | `evt_p3 <= 0` |
+| 2008 | 2007-11-30 | 6 | 3 | `evt_ratio20 <= 0.535` (uses `pca_SPE_mean_5`) |
+| 2020 | 2019-12-02 | 2 | 1 | `evt_ratio20 <= 0.75` |
+| 2025 | 2024-12-02 | 14 | 5 | `evt_ratio20 <= 0.75` (uses `pca_PC1_vol_20`, `evt_xi`, `evt_var99`) |
+
+- Early years: a single EVT question is enough.
+- 2008: PCA’s SPE (unexplained stock movement) enters the tree alongside EVT.
+- 2025: the tree is larger and uses both EVT and PCA. The tree grows as more
+  history becomes available.
+
+Files: `results/rolling_trees/summary.csv`,
+`results/rolling_trees/tree_VIX_PCA_EVT_<year>.txt`,
+`figures/rolling_trees/rolling_trees_VIX_PCA_EVT.png`.
+
 ## What the two tests say
 - **Split test 20/80 (2019–2025)**: the EVT-heavy trees look strong (skill 0.296,
   4/7 episodes) and the VIX rule looks weak (0.058, 7/7 but 66% false alarms).

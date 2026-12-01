@@ -1,0 +1,5 @@
+trained through 1999-12-02 | alpha 0.05923 | c_miss 2.05
+|--- evt_p3 <= 0.00
+|   |--- weights: [62.00, 323.46] class: 1
+|--- evt_p3 >  0.00
+|   |--- weights: [675.00, 413.54] class: 0
